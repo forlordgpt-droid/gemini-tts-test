@@ -1,0 +1,75 @@
+name: Skinned character renderer integration
+on:
+  push:
+    branches: [bench/first-aid-render-20261206]
+    paths: ['character-test/**', '.github/workflows/first-aid-character-test.yml']
+permissions:
+  contents: read
+env:
+  LIBGL_ALWAYS_SOFTWARE: '1'
+  LP_NUM_THREADS: '2'
+  OPENBLAS_NUM_THREADS: '1'
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [-1, 0, 1, 2, 3]
+    name: character lane ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: character-test
+          persist-credentials: false
+      - name: Install renderer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core
+          python3 -m venv /tmp/rig
+          /tmp/rig/bin/pip -q install numpy==2.2.6 pillow==11.3.0 scipy==1.15.3 moderngl==5.12.0 trimesh==4.8.3
+      - name: Prepare open rig fixtures
+        working-directory: character-test
+        run: |
+          mkdir -p assets
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/memoriesrohit/avatar-studio/main/models/priya_casual.glb -o assets/Passenger.glb
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/memoriesrohit/avatar-studio/main/models/andre_casual.glb -o assets/Helper.glb
+          sha256sum -c rigs.sha256
+          base64 -d sky.txt > assets/SkyDisplay.jpg
+          /tmp/rig/bin/python -c "from PIL import Image; Image.new('RGB',(2,2),'tan').save('assets/CarriageWood.jpg')"
+      - name: Test full frame skinning, motion and CPU readback
+        working-directory: character-test
+        env:
+          LANE: ${{ matrix.lane }}
+        run: /tmp/rig/bin/python rig_check.py "$LANE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: character-${{ matrix.lane }}
+          path: character-test/output/
+          retention-days: 1
+  verify:
+    needs: integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: character-*
+          path: result
+      - run: |
+          python3 -m venv /tmp/check
+          /tmp/check/bin/pip -q install numpy==2.2.6
+          /tmp/check/bin/python - <<'PY'
+          import json,numpy as np
+          from pathlib import Path
+          base=Path('result/character--1');reference=json.loads((base/'receipt.json').read_text())['shots'];merged={}
+          for i in range(4):
+              folder=Path(f'result/character-{i}');s=json.loads((folder/'receipt.json').read_text())['shots']
+              for key,rec in s.items():
+                  assert key not in merged and rec['frames']==reference[key]['frames']
+                  x=np.load(folder/f'sample{key}.npz')['rgb'].astype(float);y=np.load(base/f'sample{key}.npz')['rgb'];delta=np.abs(x-y)
+                  assert x.shape==y.shape and delta.mean()<2 and np.quantile(delta,.995)<16,(key,delta.mean(),np.quantile(delta,.995))
+                  print(key,rec['frames'],'mean pixel difference',delta.mean(),'exact hash match',rec['sha']==reference[key]['sha']);merged[key]=rec
+          assert set(reference)==set(merged)
+          PY
