@@ -83,6 +83,9 @@ def assets():
     for x in [.26,.38]:a.append(rod((x,.041,-.052),(x,.041,.052),.009,'brass'))
     for z in [-.052,.052]:a.append(rod((.26,.041,z),(.38,.041,z),.009,'brass'))
     a.append(rod((.28,.044,0),(.37,.044,0),.006,'brass'));g['belt']=join(a)
+    receiver=join([rounded((0,0,0),(.073,.15,.012),.006,'navy'),bead((-.018,.052,-.007),.008,'glass',(1,1,.37)),bead((-.017,.032,-.007),.005,'glass',(1,1,.37))])
+    from scipy.spatial.transform import Rotation as R
+    side=R.from_euler('y',66,degrees=True).as_matrix();receiver[:,:3]=receiver[:,:3]@side.T;receiver[:,3:6]=receiver[:,3:6]@side.T;g['receiver']=receiver
     g['phone']=rounded((0,0,0),(.072,.141,.012),.006,'navy');g['screen']=plane(0,0,.0068,.064,.126)
     # First-aid items on a separate blue demonstration surface.
     g['desk']=rounded((0,-.125,0),(2.5,.25,1.8),.06,'stripe')

@@ -7,6 +7,9 @@ permissions:
   contents: read
 env:
   LIBGL_ALWAYS_SOFTWARE: '1'
+  GLCONTEXT_LINUX_LIBGL: /usr/lib/x86_64-linux-gnu/libGL.so.1
+  GLCONTEXT_LINUX_LIBEGL: /usr/lib/x86_64-linux-gnu/libEGL.so.1
+  EGL_PLATFORM: surfaceless
   LP_NUM_THREADS: '2'
   OPENBLAS_NUM_THREADS: '1'
 jobs:
@@ -26,7 +29,7 @@ jobs:
       - name: Install renderer dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libegl-dev libgl-dev libegl-mesa0 libgl1-mesa-dri fonts-dejavu-core
           python3 -m venv /tmp/rig
           /tmp/rig/bin/pip -q install numpy==2.2.6 pillow==11.3.0 scipy==1.15.3 moderngl==5.12.0 trimesh==4.8.3
       - name: Prepare open rig fixtures

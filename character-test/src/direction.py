@@ -1,7 +1,7 @@
 from pathlib import Path
 import sys,math
 sys.path.insert(0,str(Path(__file__).resolve().parent/'base'))
-from actor import norm,smooth,R,np
+from actor import norm,smooth,R,np,basis
 # time, shot target, angle, field height at arrival, mode
 SHOTS=[
 (0,'snake','ground',.76,'strike'),(1.85,'reaction','front',1.50,'react'),(3.85,'helper','side',2.28,'rush'),(5.58,'belt','desk',1.0,'belt'),(7.58,'pair','wide',3.25,'call'),(9.13,'callhand','shoulder',.72,'call'),(11.30,'phone','insert',.21,'dial'),(14.47,'phone','insert2',.17,'dial'),(18.78,'snake','top',1.27,'exit'),(22.48,'snake','side',1.06,'exit'),(25.17,'helper','shoulder',1.24,'call'),(28.08,'pair','wide',2.9,'aid'),(31.30,'callhand','side',.82,'call'),(34.25,'helper','front',.80,'call'),(36.83,'face','over',.83,'aid'),(39.55,'pair','high',2.38,'aid'),(42.62,'limb','side',1.03,'aid'),(45.68,'ankle','top',.70,'aid'),(48.33,'van','road',5.0,'drive'),(51.34,'van','side',3.9,'drive'),(54.43,'helper','over',1.48,'aid'),(56.08,'ankle','ground',.58,'shoe'),(59.83,'ankle','top',.53,'shoe'),(63.06,'ankle','side',.55,'shoe'),(65.40,'ring','desk',.5,'ring'),(68.40,'limb','over',.96,'aid'),(70.62,'support','side',.71,'aid'),(73.74,'limb','top',.78,'aid'),(76.42,'belt','desk2',.96,'belt'),(79.07,'belt','desk',.77,'belt'),(82.07,'face','over',.76,'aid'),(84.90,'ice','desk2',.42,'ice'),(86.48,'herbs','desk',.46,'herbs'),(88.39,'van','road',4.8,'drive'),(91.22,'face','side',.64,'ward'),(93.72,'pair','over',2.52,'ward'),(96.63,'face','front',.79,'ward'),(99.01,'wardwide','wide',2.86,'ward'),(101.7,'monitor','monitor',.89,'ward'),(103.5,'vial','desk2',.43,'vial'),(105.98,'chest','over',.96,'ward'),(108.91,'helper','side',.99,'ward'),(111.54,'face','over',.80,'ward'),(113.55,'pair','high',2.38,'ward'),(115.94,'snake','side',1.12,'exit'),(117.05,'limb','top',.91,'aid'),(118.16,'wardwide','wide',3.35,'ward')]
@@ -37,7 +37,14 @@ def poses(A,H,t,mode,test=None):
     if mode in ('call','dial','rush','strike','exit'):
         hw=H.pose('Phone' if mode in ('call','dial') else ('Walk' if mode=='rush' else 'Idle'),.81+t*(.95 if mode=='rush' else .55))
         if mode in ('call','dial'):
-            head=H.xyz(hw,'Head');H.armik(hw,'Right',head+v(-.115,-.04,.035),v(-.44,1.22,.10))
+            head=H.xyz(hw,'Head');H.armik(hw,'Right',head+v(-.145,-.045,.054),v(-.44,1.22,.10))
+            palm=H.xyz(hw,'RightHand');kn=H.xyz(hw,'RightHandMiddle1')-palm
+            spread=H.xyz(hw,'RightHandPinky1')-H.xyz(hw,'RightHandIndex1')
+            H.swivel(hw,'RightHand',basis(v(0,-.09,-1),v(.045,1,.105))@basis(spread,kn).T)
+            for finger in ['Index','Middle','Ring','Pinky']:
+                H.aim(hw,'RightHand'+finger+'1','RightHand'+finger+'2',v(.40,.92,.08))
+                H.aim(hw,'RightHand'+finger+'2','RightHand'+finger+'3',v(.88,.44,-.03))
+            H.aim(hw,'RightHandThumb1','RightHandThumb2',v(.49,.26,.83))
         H.face(hw,9,-12)
         pos=v(.65,0,-.04+.35*(s-1) if mode=='rush' else -.28);rr=R.from_euler('y',-24,degrees=True).as_matrix()
     else:

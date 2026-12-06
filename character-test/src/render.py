@@ -109,7 +109,7 @@ class Film:
                     elif ai==0 and name.endswith('Outfit_original'):data[:,13]=0
                     self.meshes[name][2].write(data.tobytes());add(name)
             if mode=='call' and hw is not None:
-                o=H.xyz(hw,'RightHand')+v(.025,.053,.028);add('phone',o);add('screen',o)
+                o=H.xyz(hw,'RightHand')+v(.043,.060,.007);add('receiver',o)
             if test=='pickup':
                 o=A.xyz(w,'RightHandMiddle1')+v(0,-.024,-.009);add('phone',o);add('screen',o)
         ct.enable(gl.DEPTH_TEST);self.wood.use(0);self.shf.use();self.shf.clear(depth=1);matval(self.s,'vp',self.light)
