@@ -1,0 +1,60 @@
+name: CPU raster partition reproducibility
+on:
+  push:
+    branches: [bench/first-aid-render-20261206]
+    paths: ['.github/workflows/first-aid-render-bench.yml', 'render-benchmark/**']
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: baseline, lane: 0, lanes: 1}
+          - {name: shard0, lane: 0, lanes: 4}
+          - {name: shard1, lane: 1, lanes: 4}
+          - {name: shard2, lane: 2, lanes: 4}
+          - {name: shard3, lane: 3, lanes: 4}
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: render-benchmark
+          persist-credentials: false
+      - run: python3 -m venv /tmp/renderenv && /tmp/renderenv/bin/pip -q install numpy==2.2.6 pillow==11.3.0
+      - name: Render independent frame interval
+        env:
+          LANE: ${{ matrix.lane }}
+          LANES: ${{ matrix.lanes }}
+          OPENBLAS_NUM_THREADS: '1'
+        run: /tmp/renderenv/bin/python render-benchmark/jewelry.py "$LANE" "$LANES" output --save
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raster-${{ matrix.name }}
+          path: output/
+          retention-days: 1
+  verify:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raster-*
+          path: result
+      - name: Verify pixel hashes and full ordered frame coverage
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          base=json.loads(Path('result/raster-baseline/run-0.json').read_text())
+          rows=[json.loads(p.read_text()) for p in sorted(Path('result').glob('raster-shard*/run-*.json'))]
+          assert len(rows)==4
+          merged={k:v for row in rows for k,v in row['hashes'].items()}
+          assert len(merged)==sum(len(row['hashes']) for row in rows)==90 and merged==base['hashes']
+          print('90/90 partitioned frames match the serial baseline')
+          print('Render wall seconds on runners',base['end']-base['start'],max(r['end'] for r in rows)-min(r['start'] for r in rows))
+          PY
