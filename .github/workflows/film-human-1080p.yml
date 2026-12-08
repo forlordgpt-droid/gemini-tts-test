@@ -1,0 +1,119 @@
+name: Film Pipeline - Human 1080p Render Regression
+on:
+  push:
+    branches: [film-production-pipeline-v1]
+    paths: ['film_pipeline_human_tests/**', '.github/workflows/film-human-1080p.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: human-render-regression-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+      - name: Fetch pinned MIT avatar and build shared fixture
+        run: |
+          python3 film_pipeline_human_tests/fetch_assets.py
+          blender -b --python-exit-code 1 -t 4 -P film_pipeline_human_tests/fixture.py -- human_fixture
+          test -s human_fixture/scene.blend
+          test -s human_fixture/rig_report.json
+          cp human_fixture/assets/asset_manifest.json human_fixture/
+          cp human_fixture/assets/LICENSE.md human_fixture/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: human-shared-fixture
+          path: |
+            human_fixture/scene.blend
+            human_fixture/manifest.json
+            human_fixture/rig_report.json
+            human_fixture/asset_manifest.json
+            human_fixture/LICENSE.md
+          if-no-files-found: error
+          retention-days: 3
+  render:
+    needs: fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shot: [H001, H002, H003]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: human-shared-fixture
+          path: human_fixture
+      - name: Install Blender and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          nproc
+          free -h
+          blender --version
+          sha256sum human_fixture/scene.blend
+      - name: Render independent native-1080p frame range
+        env:
+          SHOT: ${{ matrix.shot }}
+        run: python3 film_pipeline/distributed.py worker human_fixture/manifest.json --shot "$SHOT" --out worker-output --threads 4 --allow-test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shot-${{ matrix.shot }}
+          path: worker-output/shots/
+          if-no-files-found: error
+          retention-days: 3
+  collect:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: human-shared-fixture
+          path: human_fixture
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: shot-*
+          path: downloaded
+      - name: Install collector dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+      - name: Assemble and verify 54 native 1080p frames
+        run: |
+          python3 film_pipeline/distributed.py collect human_fixture/manifest.json --artifacts downloaded --out final-output --allow-test
+          ffmpeg -hide_banner -loglevel error -i final-output/final.mp4 -map 0:v -f framemd5 final-output/frames.md5
+          ffmpeg -hide_banner -loglevel error -i final-output/final.mp4 -vf 'select=not(mod(n\,6)),scale=480:270,tile=3x3' -frames:v 1 final-output/contact-sheet.png
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("final-output/report.json").read_text())
+          hashes=[l.split(",")[-1].strip() for l in Path("final-output/frames.md5").read_text().splitlines() if l and not l.startswith("#")]
+          assert r["worker_artifacts"]==3 and r["final"]["frames"]==54 and r["final"]["width"]==1920 and r["final"]["height"]==1080
+          assert len(hashes)==54 and len(set(hashes))==54
+          print(json.dumps({"unique_frames":len(set(hashes)),"report":r},indent=2))
+          PY
+          cp human_fixture/{rig_report.json,asset_manifest.json,LICENSE.md} final-output/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: human-1080p-regression-result
+          path: |
+            final-output/final.mp4
+            final-output/report.json
+            final-output/rig_report.json
+            final-output/asset_manifest.json
+            final-output/LICENSE.md
+            final-output/contact-sheet.png
+            final-output/frames.md5
+          if-no-files-found: error
+          retention-days: 3
