@@ -1,0 +1,36 @@
+name: Film Pipeline - Package Offline Three.js Runtime
+on:
+  push:
+    branches: [film-production-pipeline-v1]
+    paths: ['.github/workflows/film-three-offline-package.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Resolve pinned offline engine dependencies
+        working-directory: film_pipeline/three_engine
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          npm ls three gsap puppeteer-core --depth=0
+          node --check capture.mjs
+          node --check scene.mjs
+          mkdir -p ../../offline-runtime/film_pipeline
+          cp -a . ../../offline-runtime/film_pipeline/three_engine
+          cp ../pipeline.py ../distributed.py ../blender_render.py ../../offline-runtime/film_pipeline/
+      - name: Package the renderer source and runtime
+        run: |
+          tar -C offline-runtime -czf offline-three-runtime.tgz film_pipeline
+          sha256sum offline-three-runtime.tgz > offline-three-runtime.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: offline-three-runtime
+          path: |
+            offline-three-runtime.tgz
+            offline-three-runtime.sha256
+          retention-days: 3
+          if-no-files-found: error
