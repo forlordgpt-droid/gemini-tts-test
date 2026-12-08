@@ -9,8 +9,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene
 sc.render.engine="CYCLES"
 sc.cycles.device="CPU"
-sc.cycles.samples=4
-sc.cycles.use_denoising=True
+sc.cycles.samples=8
+# Ubuntu's packaged Blender may omit OpenImageDenoiser. Keep this regression portable.
+sc.cycles.use_denoising=False
 sc.cycles.max_bounces=4
 sc.cycles.transmission_bounces=3
 sc.render.resolution_x=640; sc.render.resolution_y=360
