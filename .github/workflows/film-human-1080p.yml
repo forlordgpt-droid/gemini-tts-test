@@ -18,7 +18,7 @@ jobs:
       - name: Install renderer
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          sudo apt-get install -y --no-install-recommends blender ffmpeg python3-numpy
       - name: Fetch pinned MIT avatar and build shared fixture
         run: |
           python3 film_pipeline_human_tests/fetch_assets.py
@@ -56,7 +56,7 @@ jobs:
       - name: Install Blender and FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          sudo apt-get install -y --no-install-recommends blender ffmpeg python3-numpy
           nproc
           free -h
           blender --version
@@ -88,7 +88,7 @@ jobs:
       - name: Install collector dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          sudo apt-get install -y --no-install-recommends blender ffmpeg python3-numpy
       - name: Assemble and verify 54 native 1080p frames
         run: |
           python3 film_pipeline/distributed.py collect human_fixture/manifest.json --artifacts downloaded --out final-output --allow-test
