@@ -1,0 +1,1 @@
+{"project_id":"render-pipeline-smoke-only","format":{"width":1920,"height":1080,"fps":30},"shots":[{"id":"S001","category":"3d","kind":"test","start_frame":0,"frames":27},{"id":"S002","category":"image","kind":"test","start_frame":27,"frames":36},{"id":"S003","category":"motion_graphics","kind":"test","start_frame":63,"frames":27}]}

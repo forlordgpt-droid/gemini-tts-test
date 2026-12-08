@@ -1,0 +1,74 @@
+name: Film Pipeline - Distributed Software Test
+on:
+  push:
+    branches: [film-production-pipeline-v1]
+    paths: ['film_pipeline/**', '.github/workflows/film-pipeline-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: film-pipeline-ci-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - id: plan
+        run: |
+          python3 -m py_compile film_pipeline/pipeline.py film_pipeline/blender_render.py film_pipeline/distributed.py
+          echo "matrix=$(python3 film_pipeline/distributed.py plan film_pipeline/examples/smoke.json --allow-test)" >> "$GITHUB_OUTPUT"
+  render-test:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Ensure FFmpeg
+        run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: Render and validate software test shard
+        env:
+          SHOT: ${{ matrix.shot }}
+        run: |
+          nproc
+          free -h
+          python3 film_pipeline/distributed.py worker film_pipeline/examples/smoke.json --shot "$SHOT" --out worker-output --threads 1 --allow-test
+          python3 film_pipeline/distributed.py worker film_pipeline/examples/smoke.json --shot "$SHOT" --out worker-output --threads 1 --allow-test | tee resume.json
+          python3 -c "import json; assert json.load(open('resume.json'))['cached']"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shot-${{ matrix.shot }}
+          path: worker-output/shots/
+          if-no-files-found: error
+          retention-days: 3
+  collect-test:
+    needs: render-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Ensure FFmpeg
+        run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: shot-*
+          path: downloaded
+      - name: Assemble and check test video
+        run: |
+          python3 film_pipeline/distributed.py collect film_pipeline/examples/smoke.json --artifacts downloaded --out final-output --allow-test
+          python3 -c "import json; r=json.load(open('final-output/report.json')); assert r['final']['frames']==90 and r['final']['width']==1920 and r['final']['height']==1080 and r['final']['audio'] and r['worker_artifacts']==3"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: software-test-result
+          path: |
+            final-output/report.json
+            final-output/final.mp4
+          if-no-files-found: error
+          retention-days: 3
