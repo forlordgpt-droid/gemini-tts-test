@@ -1,0 +1,134 @@
+name: Film Pipeline - Three.js GSAP 1080p CPU Benchmark
+on:
+  push:
+    branches: [film-production-pipeline-v1]
+    paths: ['film_pipeline/three_engine/**', 'film_pipeline_three_tests/**', '.github/workflows/film-three-1080p.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: film-three-1080p-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Reuse the previously approved technical fixture
+        id: previous
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: human-shared-fixture
+          run-id: 48155568686
+          github-token: ${{ github.token }}
+          path: human_fixture
+      - name: Install Blender for GLB export only
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender python3-numpy
+      - name: Rebuild original source if expired
+        run: |
+          if [ ! -s human_fixture/scene.blend ]; then
+            python3 film_pipeline_human_tests/fetch_assets.py
+            blender -b --python-exit-code 1 -t 4 -P film_pipeline_human_tests/fixture.py -- human_fixture
+            cp human_fixture/assets/{asset_manifest.json,LICENSE.md} human_fixture/
+          fi
+      - name: Export same human character to GLB and build manifest
+        run: |
+          blender -b human_fixture/scene.blend --python-exit-code 1 -t 4 -P film_pipeline_three_tests/export_glb.py -- three_fixture
+          cp human_fixture/{asset_manifest.json,LICENSE.md} three_fixture/
+          sha256sum three_fixture/human.glb
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: three-shared-fixture
+          path: three_fixture/
+          if-no-files-found: error
+          retention-days: 3
+  render:
+    needs: fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shot: [T001, T002, T003]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: three-shared-fixture
+          path: three_fixture
+      - name: Install pinned JavaScript renderer
+        working-directory: film_pipeline/three_engine
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          google-chrome --version
+          node --version
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          nproc
+          free -h
+      - name: Render native 1080p frame range with CPU WebGL
+        env:
+          SHOT: ${{ matrix.shot }}
+          CHROME_PATH: /usr/bin/google-chrome
+          THREE_BACKEND: swiftshader
+          THREE_NO_SANDBOX: '1'
+        run: python3 film_pipeline/distributed.py worker three_fixture/manifest.json --shot "$SHOT" --out worker-output --threads 4 --allow-test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shot-${{ matrix.shot }}
+          path: worker-output/shots/
+          if-no-files-found: error
+          retention-days: 3
+  collect:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: three-shared-fixture
+          path: three_fixture
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: shot-*
+          path: downloaded
+      - name: Verify and assemble 54 actual Three.js frames
+        run: |
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python3 film_pipeline/distributed.py collect three_fixture/manifest.json --artifacts downloaded --out final-output --allow-test
+          ffmpeg -hide_banner -loglevel error -i final-output/final.mp4 -map 0:v -f framemd5 final-output/frames.md5
+          ffmpeg -hide_banner -loglevel error -i final-output/final.mp4 -vf 'select=not(mod(n\,6)),scale=480:270,tile=3x3' -frames:v 1 final-output/contact-sheet.png
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path("final-output/report.json").read_text())
+          hs=[l.split(",")[-1].strip() for l in Path("final-output/frames.md5").read_text().splitlines() if l and not l.startswith("#")]
+          assert r["worker_artifacts"]==3 and r["final"]["frames"]==54 and r["final"]["width"]==1920 and r["final"]["height"]==1080
+          assert len(hs)==54 and len(set(hs))==54
+          shots=sorted(r["shots"],key=lambda s:s["id"])
+          for s in shots:
+              rr=s["renderer"];assert rr["scene"]["bones"]>0 and rr["scene"]["skinnedMeshes"]>0 and rr["backend"]=="swiftshader"
+              assert rr["scene"]["renderer"] and rr["samples"][0]["camera"]!=rr["samples"][-1]["camera"]
+          assert shots[0]["renderer"]["samples"][0]["head"]!=shots[-1]["renderer"]["samples"][-1]["head"]
+          print(json.dumps({"unique_frames":len(set(hs)),"report":r},indent=2))
+          PY
+          cp three_fixture/{asset_manifest.json,LICENSE.md,scene.json} final-output/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: three-1080p-regression-result
+          path: |
+            final-output/final.mp4
+            final-output/report.json
+            final-output/contact-sheet.png
+            final-output/frames.md5
+            final-output/asset_manifest.json
+            final-output/LICENSE.md
+            final-output/scene.json
+          if-no-files-found: error
+          retention-days: 3

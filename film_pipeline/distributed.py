@@ -35,6 +35,7 @@ def main():
         s=selected[0]
         versions={k:p.run([k,"-version"]).splitlines()[0] for k in ("ffmpeg","ffprobe")}
         if s["kind"]=="blender": versions["blender"]=p.run(["blender","--version"]).splitlines()[0]
+        if s['kind']=='threejs': versions.update(p.three_versions())
         r=p.worker(s,spec,root,out,threads,versions)
         print(json.dumps(r))
     else:

@@ -1,0 +1,11 @@
+{
+  "name": "film-pipeline-three-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "three": "0.179.1",
+    "gsap": "3.13.0",
+    "puppeteer-core": "24.16.0"
+  }
+}

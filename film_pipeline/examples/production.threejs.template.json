@@ -1,0 +1,40 @@
+{
+  "project_id": "FILM_ID",
+  "format": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "audio": "audio/approved-master.wav",
+  "shots": [
+    {
+      "id": "S001",
+      "category": "3d",
+      "kind": "threejs",
+      "source": "scenes/S001/scene.json",
+      "dependencies": [
+        "scenes/S001/human.glb"
+      ],
+      "scene_start": 1,
+      "start_frame": 0,
+      "frames": 90
+    },
+    {
+      "id": "S002",
+      "category": "image",
+      "kind": "image",
+      "source": "images/S002.png",
+      "zoom": 1.06,
+      "start_frame": 90,
+      "frames": 120
+    },
+    {
+      "id": "S003",
+      "category": "motion_graphics",
+      "kind": "video",
+      "source": "graphics/S003.mp4",
+      "start_frame": 210,
+      "frames": 90
+    }
+  ]
+}

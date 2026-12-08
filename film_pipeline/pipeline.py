@@ -5,6 +5,12 @@ from pathlib import Path
 from fractions import Fraction
 
 ROOT=Path(__file__).resolve().parent
+THREE_ROOT=ROOT/'three_engine'
+
+def three_versions():
+    chrome=os.environ.get('CHROME_PATH','/usr/bin/google-chrome')
+    lock=THREE_ROOT/'package-lock.json'
+    return {'node':run(['node','--version']).strip(),'chrome':run([chrome,'--version']).strip(),'three_backend':os.environ.get('THREE_BACKEND','swiftshader'),'three_lock':digest(lock) if lock.is_file() else 'not present'}
 
 def run(args):
     result=sp.run([str(x) for x in args],text=True,capture_output=True)
@@ -38,15 +44,22 @@ def load(path,allow_test=False):
         if not re.fullmatch(r'[A-Za-z0-9_-]+',sid) or sid in seen: raise ValueError('invalid/duplicate shot ID '+sid)
         if type(start) is not int or start!=end: raise ValueError('gap, overlap or unordered shot '+sid)
         if cat not in ('3d','image','motion_graphics'): raise ValueError('invalid category')
-        if kind not in ('blender','image','video','test'): raise ValueError('invalid source kind')
+        if kind not in ('threejs','blender','image','video','test'): raise ValueError('invalid source kind')
         if kind=='test' and not allow_test: raise ValueError('test pattern requires --allow-test; not for production')
-        if kind=='blender' and cat!='3d': raise ValueError('Blender shot must be 3d category')
-        if cat=='3d' and kind not in ('blender','video','test'): raise ValueError('still image cannot be claimed as actual 3D')
+        if kind in ('blender','threejs') and cat!='3d': raise ValueError('3D engine shot must be 3d category')
+        if cat=='3d' and kind not in ('threejs','blender','video','test'): raise ValueError('still image cannot be claimed as actual 3D')
         if kind=='image' and cat!='image': raise ValueError('image kind must be image category')
         if kind!='test': rel(root,shot['source'])
         for name in shot.get('dependencies',[]): rel(root,name)
         if kind=='blender' and not shutil.which('blender'): raise RuntimeError('Blender not installed; use Work/self-hosted runner with approved Blender version')
-        if kind=='blender': posint(shot.get('scene_start',1),'scene_start')
+        if kind in ('threejs','blender'): posint(shot.get('scene_start',1),'scene_start')
+        if kind=='threejs':
+            cfg=rel(root,shot['source']); settings=json.loads(cfg.read_text()); declared={rel(root,x) for x in shot.get('dependencies',[])}
+            for key in ('model','sceneModule'):
+                if settings.get(key):
+                    asset=rel(cfg.parent,settings[key]);
+                    if asset not in declared: raise ValueError('undeclared Three.js input '+str(asset))
+            if not settings.get('model'): raise ValueError('missing GLB model')
         if kind=='video' and float(shot.get('trim_seconds',0))<0: raise ValueError('negative trim')
         seen.add(sid); end+=n
     if not seen: raise ValueError('no shots')
@@ -77,7 +90,7 @@ def worker(shot,spec,root,out,threads,tool_versions):
     start=time.monotonic(); sid=shot['id']; n=shot['frames']; w,h,fps=(spec[k] for k in ('width','height','fps'))
     dest=out/'shots'/f'{sid}.mp4'; receipt=dest.with_suffix('.json'); tmp=dest.with_suffix('.tmp.mp4'); kind=shot['kind']
     paths=([shot['source']] if kind!='test' else [])+shot.get('dependencies',[])
-    fingerprint=hashlib.sha256(json.dumps({'shot':shot,'format':spec,'inputs':{s:digest(rel(root,s)) for s in paths},'tools':tool_versions,'pipeline':digest(Path(__file__)),'blender_adapter':digest(ROOT/'blender_render.py')},sort_keys=True).encode()).hexdigest()
+    fingerprint=hashlib.sha256(json.dumps({'shot':shot,'format':spec,'inputs':{s:digest(rel(root,s)) for s in paths},'tools':tool_versions,'pipeline':digest(Path(__file__)),'blender_adapter':digest(ROOT/'blender_render.py'),'three_adapter':{x:digest(THREE_ROOT/x) for x in ('capture.mjs','scene.mjs','package.json')} if kind=='threejs' else None},sort_keys=True).encode()).hexdigest()
     if dest.exists() and receipt.exists():
         try:
             old=json.loads(receipt.read_text()); checked=check_video(dest,spec,n)
@@ -87,7 +100,14 @@ def worker(shot,spec,root,out,threads,tool_versions):
     common=['ffmpeg','-hide_banner','-loglevel','error','-nostdin','-y','-filter_threads',str(threads),'-filter_complex_threads',str(threads)]
     normalize=f'fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p'
     frames_dir=out/'frames'/sid
-    if kind=='blender':
+    if kind=='threejs':
+        shutil.rmtree(frames_dir,ignore_errors=True); frames_dir.mkdir(parents=True)
+        s=shot.get('scene_start',1)
+        run(['node',THREE_ROOT/'capture.mjs',rel(root,shot['source']),frames_dir,w,h,fps,s,s+n-1,threads])
+        expected=[frames_dir/f'{i:06d}.png' for i in range(s,s+n)]
+        if any(not p.is_file() for p in expected) or len(list(frames_dir.glob('*.png')))!=n: raise ValueError('missing/extra Three.js frames '+sid)
+        inputs=['-framerate',str(fps),'-start_number',str(s),'-i',str(frames_dir/'%06d.png')]; vf=normalize
+    elif kind=='blender':
         # A real .blend, camera and baked simulations are supplied by the production director.
         shutil.rmtree(frames_dir,ignore_errors=True); frames_dir.mkdir(parents=True)
         s=shot.get('scene_start',1)
@@ -109,6 +129,7 @@ def worker(shot,spec,root,out,threads,tool_versions):
     try:
         run(common+inputs+['-vf',vf,'-frames:v',str(n)]+encode_args(threads)+[tmp]); result=check_video(tmp,spec,n); tmp.replace(dest)
         result.update(id=sid,fingerprint=fingerprint,category=shot['category'],elapsed_seconds=round(time.monotonic()-start,3),cached=False,output=str(dest.relative_to(out)))
+        if kind=='threejs': result['renderer']=json.loads((frames_dir/'render_report.json').read_text())
         atomic_json(receipt,result); return result
     finally: tmp.unlink(missing_ok=True)
 
@@ -139,6 +160,7 @@ def execute(path,out,workers,threads,allow_test=False):
     m,root,total=load(path,allow_test); out=out.resolve(); out.mkdir(parents=True,exist_ok=True); (out/'final.mp4').unlink(missing_ok=True); started=time.monotonic()
     versions={k:run([k,'-version' if k!='blender' else '--version']).splitlines()[0] for k in ('ffmpeg','ffprobe')};
     if any(s['kind']=='blender' for s in m['shots']): versions['blender']=run(['blender','--version']).splitlines()[0]
+    if any(s['kind']=='threejs' for s in m['shots']): versions.update(three_versions())
     results=[]; errors=[]
     with cf.ThreadPoolExecutor(max_workers=workers) as pool:
         tasks={pool.submit(worker,s,m['format'],root,out,threads,versions):s['id'] for s in m['shots']}
