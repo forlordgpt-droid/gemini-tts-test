@@ -1,0 +1,113 @@
+name: Film Pipeline - Blender Rig CPU Regression
+on:
+  push:
+    branches: [film-production-pipeline-v1]
+    paths: ['film_pipeline_blender_tests/**', '.github/workflows/film-blender-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: film-blender-regression-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install Blender
+        run: |
+          command -v blender || (sudo apt-get update && sudo apt-get install -y --no-install-recommends blender)
+          blender --version
+      - name: Build and validate original rig, animated camera and glass prop
+        run: |
+          blender -b --python-exit-code 1 -t 2 -P film_pipeline_blender_tests/fixture.py -- fixture
+          test -s fixture/rig.blend
+          test -s fixture/rig_report.json
+          test -s fixture/manifest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shared-rig-fixture
+          path: fixture/
+          if-no-files-found: error
+          retention-days: 3
+  render:
+    needs: fixture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shot: [R001, R002]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: shared-rig-fixture
+          path: fixture
+      - name: Install Blender and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+          nproc
+          free -h
+          blender --version
+          sha256sum fixture/rig.blend
+      - name: Actual CPU Blender render
+        env:
+          SHOT: ${{ matrix.shot }}
+        run: python3 film_pipeline/distributed.py worker fixture/manifest.json --shot "$SHOT" --out worker-output --threads 2 --allow-test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shot-${{ matrix.shot }}
+          path: worker-output/shots/
+          if-no-files-found: error
+          retention-days: 3
+  collect:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: shared-rig-fixture
+          path: fixture
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: shot-*
+          path: downloaded
+      - name: Install collector dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender ffmpeg
+      - name: Collect and validate actual Blender frames
+        run: |
+          python3 film_pipeline/distributed.py collect fixture/manifest.json --artifacts downloaded --out final-output --allow-test
+          ffmpeg -hide_banner -loglevel error -i final-output/final.mp4 -map 0:v -f framemd5 final-output/frames.md5
+          ffmpeg -hide_banner -loglevel error -i final-output/final.mp4 -vf 'scale=320:180,tile=4x3' -frames:v 1 final-output/contact-sheet.png
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          out=Path("final-output")
+          r=json.loads((out/"report.json").read_text())
+          rig=json.loads(Path("fixture/rig_report.json").read_text())
+          hashes=[l.split(",")[-1].strip() for l in (out/"frames.md5").read_text().splitlines() if l and not l.startswith("#")]
+          assert r["worker_artifacts"]==2 and r["final"]["frames"]==12 and r["final"]["width"]==640 and r["final"]["height"]==360
+          assert len(hashes)==12 and len(set(hashes))==12
+          assert rig["bones"]==4 and rig["forearm_vertex_motion"]>.05
+          print(json.dumps({"type":"genuine_Blender_CPU_software_regression","unique_decoded_frames":len(set(hashes)),"rig":rig,"final":r["final"],"collector_seconds":r["collector_seconds"]},indent=2))
+          PY
+          cp fixture/rig_report.json final-output/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: blender-regression-result
+          path: |
+            final-output/final.mp4
+            final-output/report.json
+            final-output/rig_report.json
+            final-output/contact-sheet.png
+            final-output/frames.md5
+          if-no-files-found: error
+          retention-days: 3
