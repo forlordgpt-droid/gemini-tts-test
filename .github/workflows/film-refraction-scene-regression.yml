@@ -1,0 +1,64 @@
+name: Film Pipeline - Six Scene Module Regression
+on:
+  push:
+    branches: [film-production-pipeline-v1]
+    paths: ['film_pipeline_refraction_tests/**', '.github/workflows/film-refraction-scene-regression.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scene-module-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        group: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: offline-three-runtime
+          run-id: 48184026213
+          github-token: ${{ github.token }}
+          path: runtime
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: three-shared-fixture
+          run-id: 48182479499
+          github-token: ${{ github.token }}
+          path: three_fixture
+      - name: Restore pinned runtime and prepare fixed scene fixtures
+        run: |
+          (cd runtime && sha256sum -c offline-three-runtime.sha256)
+          tar -xzf runtime/offline-three-runtime.tgz
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python3 film_pipeline_refraction_tests/prepare.py
+          node --check three_fixture/refraction_scene.mjs
+      - name: Validate two independent animated scene modules
+        env:
+          GROUP: ${{ matrix.group }}
+          CHROME_PATH: /usr/bin/google-chrome
+          THREE_BACKEND: swiftshader
+          THREE_NO_SANDBOX: '1'
+        run: |
+          for i in $((GROUP*2)) $((GROUP*2+1)); do
+            python3 film_pipeline/distributed.py worker "three_fixture/manifest_${i}.json" --shot "R${i}" --out scene-output --threads 4 --allow-test
+            ffmpeg -v error -i "scene-output/shots/R${i}.mp4" -map 0:v -f framemd5 "scene-output/shots/R${i}.md5"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path("scene-output/shots")
+          for p in root.glob("*.json"):
+              r=json.loads(p.read_text()); assert r["frames"]==144 and r["width"]==1280 and r["height"]==720
+              h=[x.split(",")[-1].strip() for x in p.with_suffix(".md5").read_text().splitlines() if x and not x.startswith("#")]
+              assert len(h)==144 and len(set(h))>100, p
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fixed-scene-regression-${{ matrix.group }}
+          path: scene-output/shots/
+          if-no-files-found: error
+          retention-days: 3

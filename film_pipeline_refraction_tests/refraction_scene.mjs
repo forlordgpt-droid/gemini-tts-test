@@ -1,0 +1,37 @@
+// Six fixed 3D educational fixtures for regression of the scene module interface.
+export async function buildScene({THREE,gsap,scene,camera,config,model,renderer}){
+const V=(x,y,z)=>new THREE.Vector3(x,y,z), U=V(0,1,0);
+const e=gsap.parseEase('power2.inOut'), group=new THREE.Group();scene.add(group);
+const n=config.testScene;model.visible=n===0||n===5;
+scene.background=new THREE.Color(0x193644);
+renderer.toneMappingExposure=1.22;
+const mat=(c,r=.5,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const basic=(c,o=1)=>new THREE.MeshBasicMaterial({color:c,transparent:o<1,opacity:o,depthWrite:o===1});
+function mesh(g,m,p){let o=new THREE.Mesh(g,m);o.position.copy(p);group.add(o);return o;}
+function box(p,d,m){return mesh(new THREE.BoxGeometry(...d),m,p);}
+function rod(a,b,r,m,r2=r,num=24){let d=b.clone().sub(a);let o=mesh(new THREE.CylinderGeometry(r2,r,d.length(),num),m,a.clone().add(b).multiplyScalar(.5));o.quaternion.setFromUnitVectors(U,d.normalize());return o;}
+function ring(p,r,t,m){let o=mesh(new THREE.TorusGeometry(r,t,8,64),m,p);o.rotation.x=Math.PI/2;return o;}
+function label(txt,p,c='#e6f5f7',size=47){let canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;let ctx=canvas.getContext('2d');ctx.font='bold '+size+'px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=c;ctx.fillText(txt,256,64);let texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;let s=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false}));s.scale.set(1.65,.4125,1);s.position.copy(p);group.add(s);return s;}
+function ray(points,color=0xffd55c,r=.012){let seg=[],total=0;for(let i=1;i<points.length;i++){let a=points[i-1],b=points[i],l=a.distanceTo(b);seg.push({a,b,l,start:total,o:rod(a,b,r,basic(color),r,12)});total+=l;}return u=>{for(const s of seg){let f=THREE.MathUtils.clamp((total*u-s.start)/s.l,0,1);s.o.visible=f>.0001;s.o.scale.y=Math.max(.0001,f);s.o.position.copy(s.a).lerp(s.b,f*.5);}};}
+function stage(){let wood=mat(0x805035,.45);box(V(0,.94,.55),[2.6,.09,1.25],wood);for(let x of [-1,1])box(V(x,.46,.55),[.09,.9,1.05],mat(0x3b2925,.75));box(V(0,-.06,0),[16,.12,16],mat(0x2d4b59,.95));box(V(0,2,-1.75),[8,4,.12],mat(0x21404d,.8));for(let i=0;i<8;i++)box(V(-3.5+i,.9,-1.67),[.025,1.8,.025],mat(0x335864,.8));for(let i=0;i<3;i++)box(V(-.92,1.01+i*.06,.1),[.38,.055,.22],mat([0xa68e6b,0x466b75,0x805d49][i],.7));}
+function glass(c,r=.17,h=.49){let gm=new THREE.MeshPhongMaterial({color:0xc6ecfc,transparent:true,opacity:.16,shininess:110,specular:0xffffff,side:THREE.DoubleSide,depthWrite:false});let shell=mesh(new THREE.LatheGeometry([new THREE.Vector2(r*.94,0),new THREE.Vector2(r,.02),new THREE.Vector2(r*1.02,h),new THREE.Vector2(r*.96,h),new THREE.Vector2(r*.92,.028),new THREE.Vector2(r*.94,0)],64),gm,c);shell.renderOrder=5;
+let rm=new THREE.MeshPhongMaterial({color:0xd2f1ff,transparent:true,opacity:.82,shininess:110,depthWrite:false});ring(c.clone().add(V(0,h,0)),r,.003,rm).renderOrder=6;ring(c.clone().add(V(0,.017,0)),r*.98,.004,rm).renderOrder=6;
+let water=mesh(new THREE.CylinderGeometry(r*.93,r*.93,1,48),new THREE.MeshPhongMaterial({color:0x8ed4ed,transparent:true,opacity:.22,shininess:100,depthWrite:false}),c.clone(),);water.renderOrder=3;let surface=ring(c.clone(),r*.93,.0025,basic(0x82cde7,.72));surface.renderOrder=7;
+return h=>{let v=Math.max(.001,h);water.scale.y=v;water.position.copy(c).add(V(0,.018+v/2,0));surface.position.copy(c).add(V(0,.018+v,0));water.visible=h>.005;surface.visible=h>.005;};}
+function pencil(a,b){let start=group.children.length,d=b.clone().sub(a).normalize();rod(a,b,.014,mat(0xf9c644,.34),.014,6);rod(b,b.clone().addScaledVector(d,.045),.015,mat(0xd7778d,.65),.015,16);rod(a.clone().addScaledVector(d,-.04),a,.003,mat(0xd6af73,.65),.014,12);rod(a.clone().addScaledVector(d,-.048),a.clone().addScaledVector(d,-.038),.0015,mat(0x34313c),.003,8);return group.children.slice(start).map(o=>({o,y:o.position.y}));}
+const light=new THREE.HemisphereLight(0xf5faff,0x957661,1.8);scene.add(light);const key=new THREE.DirectionalLight(0xffe7c8,2.8);key.position.set(-2,4,4);scene.add(key);
+const c=V(-.12,.99,.72);let p0=[],fill=null,rs=[],ghost=null;
+if(n===0||n===5){stage();glass(c)(.3);p0=pencil(c.clone().add(V(-.07,.06,0)),c.clone().add(V(.15,.61,0)));}
+if(n===1||n===2){box(V(0,-.47,0),[4.5,.9,2],new THREE.MeshPhongMaterial({color:0x238bb3,transparent:true,opacity:.30,depthWrite:false})).renderOrder=2;box(V(0,-.012,0),[4.5,.024,2],basic(0x79cce0,.25)).renderOrder=3;label('AIR',V(-1.45,.75,1),'#e6f5fa');label('WATER',V(-1.45,-.45,1),'#bdeefe');if(n===1){rod(V(0,-.75,.82),V(0,.9,.82),.008,basic(0x94bdc8));rs.push(ray([V(-.63,-.7,.83),V(0,0,.83),V(1.3,.82,.83)]));}else{const real=V(-.9,-.75,.83),app=V(-.9,-.35,.84);mesh(new THREE.SphereGeometry(.055,20,12),basic(0xffd567),real);ghost=mesh(new THREE.SphereGeometry(.055,20,12),basic(0x6df5da,.85),app);rs.push(ray([real,V(-.13,0,.83),V(1.55,.95,.83)]));for(let i=0;i<9;i++){let a=V(-.13,0,.83).lerp(app,i/9),b=V(-.13,0,.83).lerp(app,(i+.58)/9);rod(a,b,.008,basic(0x73f6d5));}label('REAL TIP',real.clone().add(V(-.35,-.13,.04)),'#ffd367',42);label('APPARENT TIP',app.clone().add(V(-.22,.16,.04)),'#81f7db',37);}}
+if(n===3){stage();const cc=V(0,.99,.7);fill=glass(cc,.26,.4);let co=mesh(new THREE.CylinderGeometry(.115,.115,.018,48),mat(0xbd743d,.38,.48),cc.clone().add(V(0,.03,0)));ring(cc.clone().add(V(0,.04,0)),.094,.003,mat(0xf2ad64,.4,.4));rs.push(ray([cc.clone().add(V(0,.045,.025)),cc.clone().add(V(.12,.31,.1)),cc.clone().add(V(.85,.82,.6))],0xffd258,.009));label('WATER ADDED',cc.clone().add(V(-.6,.55,0)),'#d1f4f8',44);}
+if(n===4){let prof=[];for(let i=0;i<=32;i++){let th=Math.PI*i/32;prof.push(new THREE.Vector2(.67*Math.sin(th),.16*Math.cos(th)));}let lens=mesh(new THREE.LatheGeometry(prof,64),new THREE.MeshPhongMaterial({color:0xa8deff,transparent:true,opacity:.28,shininess:100,side:THREE.DoubleSide,depthWrite:false}),V(0,.13,0));lens.rotation.z=Math.PI/2;lens.renderOrder=5;let rim=mesh(new THREE.TorusGeometry(.67,.018,10,64),mat(0xcfe9ff,.25,.25),V(0,.13,0));rim.rotation.y=Math.PI/2;for(let y of [-.44,0,.44])rs.push(ray([V(-2.05,.13+y,0),V(0,.13+y,0),V(1.78,.13,0)]));mesh(new THREE.SphereGeometry(.05,20,12),basic(0xffeb99),V(1.78,.13,0));label('FOCUS',V(1.7,-.19,.05),'#ffe9a1',48);}
+function cameraAt(a,b,x,y,t,fov){camera.fov=fov;camera.updateProjectionMatrix();camera.position.copy(a).lerp(b,e(t));camera.lookAt(x.clone().lerp(y,e(t)));}
+return {drawFrame(frame,time){let t=THREE.MathUtils.clamp(time/6,0,1);
+if(n===0){let p=e(Math.min(1,t*1.65));p0.forEach(x=>x.o.position.y=x.y+.43*(1-p));cameraAt(V(.43,1.66,3.8),V(.05,1.44,2.55),V(0,1.29,.45),V(-.11,1.20,.66),t,35);}
+else if(n===1){rs[0](e(Math.min(1,t*1.5)));cameraAt(V(.1,.46,5.4),V(.28,.58,4.8),V(0,.02,.2),V(.12,.05,.2),t,38);}
+else if(n===2){rs[0](e(Math.min(1,t*1.7)));ghost.scale.setScalar(.8+.2*Math.sin(t*Math.PI));cameraAt(V(0,.35,5.8),V(-.28,.55,5.1),V(0,0,.3),V(.05,.04,.3),t,38);}
+else if(n===3){fill(.30*e(THREE.MathUtils.clamp((t-.1)*1.6,0,1)));rs[0](e(THREE.MathUtils.clamp((t-.46)*2,0,1)));cameraAt(V(.55,1.85,2.9),V(.85,1.53,2.25),V(0,1.16,.65),V(.12,1.24,.65),t,34);}
+else if(n===4){rs.forEach(r=>r(e(Math.min(1,t*1.6))));cameraAt(V(-.12,.65,6.2),V(.28,.45,5.45),V(0,.12,0),V(.1,.12,0),t,36);}
+else{cameraAt(V(-.83,1.49,2.7),V(.74,1.66,2.65),V(-.15,1.25,.68),V(-.12,1.3,.6),t,32);}
+}};
+}
