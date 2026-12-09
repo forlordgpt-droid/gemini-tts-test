@@ -12,6 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Configure Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Pillow
+        run: python -m pip install --disable-pip-version-check Pillow
       - name: Submit exactly one image and verify the result
         env:
           SNAPGEN_API_KEY: ${{ secrets.SNAPGEN_API_KEY }}
