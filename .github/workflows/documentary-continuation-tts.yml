@@ -1,0 +1,88 @@
+name: Documentary continuation Charon narration
+on:
+  push:
+    branches: [historical-documentary-voice-20261209]
+    paths:
+      - '.github/workflows/documentary-continuation-tts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - part: 1
+            narration: "After the September eleventh attacks, the United States made finding al-Qaeda's leader a national priority. But years passed without a definitive answer. Intelligence analysts, federal investigators and international partners worked to understand the organization. In twenty ten, the intelligence community identified a possible location in Abbottabad, Pakistan. It was a breakthrough, not a guarantee. The evidence pointed toward bin Laden, but officials could not be absolutely certain. The responsibility for deciding what came next belonged to the president."
+          - part: 2
+            narration: "Obama and his advisers faced a choice that went well beyond the intelligence itself. American lives, the safety of civilians and relations with Pakistan were all at stake. After months of deliberation, Obama authorized an operation known as Neptune Spear. In May twenty eleven, United States Navy SEALs killed Osama bin Laden in Pakistan. Obama announced the outcome publicly. For many Americans, a chapter of the terrible story of September eleventh had finally closed."
+          - part: 3
+            narration: "But the news had a different impact in Pakistan. Its parliament condemned the unilateral American operation as a violation of sovereignty and called for a review of relations with Washington. And bin Laden's death did not end al-Qaeda or the threat of terrorism. The work of preventing violence continued. For the families of the victims, no announcement could restore the people they had lost. The search was over. The obligation to remember, and to protect innocent lives, was not."
+    steps:
+      - name: Generate one WAV with Kie.ai
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+          NARRATION: ${{ matrix.narration }}
+          PART: ${{ matrix.part }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.parse, urllib.error, wave
+          key = os.environ.get("KIE_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("Missing repository secret KIE_API_KEY")
+          def call(path, body=None):
+              req = urllib.request.Request("https://api.kie.ai/api/v1/jobs/" + path,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      obj = json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit(f"Kie.ai returned HTTP {exc.code}")
+              if obj.get("code") != 200:
+                  raise SystemExit(f"Kie.ai API returned code {obj.get('code')}: {str(obj.get('msg','')).replace(key,'[redacted]')}")
+              return obj["data"]
+          payload = {"model": "google/gemini-3-8-flash-tts", "input": {
+              "temperature": 1,
+              "speakers": [{"speaker_id": "Speaker 1", "voice_name": "Charon"}],
+              "dialogue_turns": [{"speaker_id": "Speaker 1", "text": os.environ["NARRATION"], "style": "Intimate American English cinematic storytelling, steady recognizable warm Charon voice. Brisk 160 words per minute, natural and emotionally attentive."}]
+          }}
+          task_id = call("createTask", payload)["taskId"]
+          print("Task submitted:", task_id, flush=True)
+          deadline = time.monotonic() + 300
+          while time.monotonic() < deadline:
+              result = call("recordInfo?" + urllib.parse.urlencode({"taskId": task_id}))
+              state = result.get("state")
+              print("State:", state, flush=True)
+              if state == "success":
+                  parsed = result.get("resultJson") or result.get("response")
+                  if isinstance(parsed, str):
+                      parsed = json.loads(parsed)
+                  url = parsed["resultUrls"][0]
+                  with urllib.request.urlopen(url, timeout=60) as response:
+                      audio = response.read()
+                  if audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+                      raise SystemExit("Expected WAV output")
+                  with open("continuation.wav", "wb") as f:
+                      f.write(audio)
+                  with wave.open("continuation.wav", "rb") as wav:
+                      print(f"Verified WAV: {wav.getframerate()} Hz, {wav.getnchannels()} channel(s), {wav.getnframes()/wav.getframerate():.2f} seconds")
+                  break
+              if state == "fail":
+                  raise SystemExit("Kie.ai generation failed: " + str(result.get("failMsg","")).replace(key,"[redacted]"))
+              time.sleep(3)
+          else:
+              raise SystemExit("Kie.ai task timed out; no second request submitted")
+          PY
+      - name: Upload WAV
+        uses: actions/upload-artifact@v4
+        with:
+          name: continuation-${{ matrix.part }}
+          path: continuation.wav
+          if-no-files-found: error
+          retention-days: 1
