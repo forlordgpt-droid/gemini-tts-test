@@ -22,12 +22,13 @@ import java.util.zip.*;
 
 public class MainActivity extends Activity {
     private static final int BG=0xff10141b, PANEL=0xff1c2430, FG=0xfff2f5fa, MUTED=0xffa9b6c9, ACCENT=0xff78ddc6, RED=0xffe85d68;
-    private static final int IMPORT=101, EXPORT_WAV=102, EXPORT_ZIP=103, MIC=104;
+    private static final int IMPORT=101, EXPORT_WAV=102, EXPORT_ZIP=103, MIC=104, EXPORT_READY=105;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private File folder,project;private JSONObject data;private JSONArray segments;private int index=0;
     private LinearLayout root,body;private TextView status,meter,clock,progress,scriptView,paceLabel;private ProgressBar level;
     private Button recordButton,acceptButton,playButton,discardButton,prevButton,nextButton,exportButton;
     private EditText titleInput,scriptInput;private MediaPlayer player;
+    private int readyFrom=-1,readyTo=-1;private File previewFile;private AlertDialog previewDialog;private boolean foreground=false;
     private AudioRecord audio;private Thread writer;private volatile boolean recording=false;private volatile int amplitude=0;private volatile IOException recordingError;
     private File activeFile;private long recordStart;private boolean busy=false,recordScreen=false;private int targetWpm=160,textSize=25;
     private final Runnable ticker=new Runnable(){public void run(){
@@ -167,14 +168,15 @@ public class MainActivity extends Activity {
     }
     private void recorderMenu(){
         if(recording||busy){toast("Stop or finish processing first");return;}
-        String[] items={"Smaller text","Larger text","Target narration pace","Export narration / production pack","Save & return to stories"};
+        String[] items={"Listen / export ready passages","Export completed story / production pack","Smaller text","Larger text","Target narration pace","Save & return to stories"};
         new AlertDialog.Builder(this).setTitle("Recording options").setItems(items,(d,w)->{
             switch(w){
-                case 0:adjustText(-2);break;
-                case 1:adjustText(2);break;
-                case 2:choosePace();break;
-                case 3:exportMenu();break;
-                case 4:safeSave();showLibrary();break;
+                case 0:readyMenu();break;
+                case 1:exportMenu();break;
+                case 2:adjustText(-2);break;
+                case 3:adjustText(2);break;
+                case 4:choosePace();break;
+                case 5:safeSave();showLibrary();break;
             }
         }).show();
     }
@@ -232,14 +234,142 @@ public class MainActivity extends Activity {
         },"voice-finalizer").start();
     }
     private void listen(){if(recording||busy)return;String name=pending().isEmpty()?accepted():pending();if(name.isEmpty())return;releasePlayer();try{player=new MediaPlayer();player.setDataSource(new File(project,name).getAbsolutePath());player.setOnCompletionListener(p->{releasePlayer();toast("Playback finished");});player.prepare();player.start();toast("Playing recorded take");}catch(Exception ex){releasePlayer();toast("Playback failed: "+ex.getMessage());}}
-    private void releasePlayer(){if(player!=null){try{player.release();}catch(Exception ignored){}player=null;}}
+    private void releasePlayer(){if(player!=null){try{player.release();}catch(Exception ignored){}player=null;}if(previewFile!=null){previewFile.delete();previewFile=null;}}
     private void discard(){if(recording||busy||pending().isEmpty())return;releasePlayer();try{current().put("pending","");safeSave();refresh();toast("Retake discarded. Original recording is kept for backup.");}catch(Exception ex){toast("Could not discard");}}
     private void accept(){if(recording||busy)return;releasePlayer();try{if(!pending().isEmpty()){current().put("accepted",pending());current().put("pending","");}if(accepted().isEmpty())return;if(!safeSave())return;if(index+1<segments.length())move(index+1);else{showRecorder();toast(countDone()==segments.length()?"All passages complete. Ready to export.":"Some earlier passages still need a take.");}}catch(Exception ex){toast("Could not accept take");}}
+    private String readyLabel(int from,int to){
+        return from==to?"Passage "+(from+1):"Passages "+(from+1)+"–"+(to+1);
+    }
+    private boolean[] readyFlags(){
+        boolean[] flags=new boolean[segments.length()];
+        for(int i=0;i<flags.length;i++){
+            String name=segments.optJSONObject(i).optString("accepted","");
+            flags[i]=!name.isEmpty()&&new File(project,name).isFile()&&WavEngine.samples(new File(project,name))>0;
+        }
+        return flags;
+    }
+    private void readyMenu(){
+        if(recording||busy||segments==null)return;
+        List<int[]> ranges=WavEngine.consecutiveRanges(readyFlags());
+        if(ranges.isEmpty()){toast("Accept at least one recorded passage first.");return;}
+        if(ranges.size()==1){int[] r=ranges.get(0);readyActions(r[0],r[1]);return;}
+        String[] labels=new String[ranges.size()];
+        for(int k=0;k<ranges.size();k++){int[] r=ranges.get(k);labels[k]=readyLabel(r[0],r[1])+"  •  "+(r[1]-r[0]+1)+" ready";}
+        new AlertDialog.Builder(this).setTitle("Ready consecutive passages").setItems(labels,(d,k)->{int[] r=ranges.get(k);readyActions(r[0],r[1]);}).setNegativeButton("Cancel",null).show();
+    }
+    private void readyActions(int from,int to){
+        String[] actions={"Listen to combined audio","Export combined WAV"};
+        new AlertDialog.Builder(this).setTitle(readyLabel(from,to)+" • ready")
+            .setItems(actions,(d,k)->{if(k==0)prepareReadyPreview(from,to);else chooseReadyDestination(from,to);})
+            .setNegativeButton("Cancel",null).show();
+    }
+    private ArrayList<File> snapshotReady(int from,int to)throws IOException{
+        if(segments==null||project==null||from<0||to<from||to>=segments.length())throw new IOException("Invalid passage range");
+        boolean[] flags=readyFlags();
+        ArrayList<File> files=new ArrayList<>();
+        for(int i=from;i<=to;i++){
+            if(!flags[i])throw new IOException("Passage "+(i+1)+" is not accepted. Unfinished gaps cannot be combined.");
+            files.add(new File(project,segments.optJSONObject(i).optString("accepted")));
+        }
+        return files;
+    }
+    private ArrayList<WavEngine.Part> analyzeReady(ArrayList<File> files,boolean clean)throws IOException{
+        ArrayList<WavEngine.Part> parts=new ArrayList<>();
+        for(File f:files)parts.add(WavEngine.analyze(f,clean,clean));
+        return parts;
+    }
+    private void chooseReadyDestination(int from,int to){
+        if(recording||busy)return;
+        try{snapshotReady(from,to);}catch(IOException ex){toast(ex.getMessage());return;}
+        readyFrom=from;readyTo=to;
+        Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/wav");
+        String title=data.optString("title").replaceAll("[^a-zA-Z0-9 _-]","_");
+        i.putExtra(Intent.EXTRA_TITLE,title+"_passages_"+(from+1)+"-"+(to+1)+".wav");
+        startActivityForResult(i,EXPORT_READY);
+    }
+    private void exportReady(Uri uri,int from,int to,boolean clean){
+        if(recording||busy)return;
+        final ArrayList<File> files;
+        try{files=snapshotReady(from,to);}catch(IOException ex){toast(ex.getMessage());return;}
+        releasePlayer();busy=true;refresh();
+        new Thread(()->{
+            try{
+                ArrayList<WavEngine.Part> parts=analyzeReady(files,clean);
+                try(OutputStream raw=getContentResolver().openOutputStream(uri,"w")){
+                    if(raw==null)throw new IOException("Could not open destination");
+                    WavEngine.assemble(parts,raw);
+                }
+                ui.post(()->{busy=false;refresh();toast(readyLabel(from,to)+" exported as one WAV.");});
+            }catch(Exception ex){ui.post(()->{busy=false;refresh();toast("Export failed: "+ex.getMessage());});}
+        },"ready-export").start();
+    }
+    private void prepareReadyPreview(int from,int to){
+        if(recording||busy)return;
+        final ArrayList<File> files;
+        try{files=snapshotReady(from,to);}catch(IOException ex){toast(ex.getMessage());return;}
+        releasePlayer();busy=true;refresh();toast("Preparing combined audio…");
+        new Thread(()->{
+            File temp=null;
+            try{
+                temp=File.createTempFile("ready-preview-",".wav",getCacheDir());
+                ArrayList<WavEngine.Part> parts=analyzeReady(files,true);
+                try(OutputStream out=new FileOutputStream(temp)){WavEngine.assemble(parts,out);}
+                final File completed=temp;
+                ui.post(()->{
+                    busy=false;refresh();
+                    if(!foreground||isFinishing()||isDestroyed()||!recordScreen){completed.delete();return;}
+                    playReadyPreview(completed,from,to);
+                });
+            }catch(Exception ex){
+                if(temp!=null)temp.delete();
+                ui.post(()->{busy=false;refresh();toast("Preview failed: "+ex.getMessage());});
+            }
+        },"ready-preview").start();
+    }
+    private String playbackTime(int ms){
+        int s=Math.max(0,ms/1000);
+        return String.format(Locale.US,"%02d:%02d",s/60,s%60);
+    }
+    private void playReadyPreview(File file,int from,int to){
+        releasePlayer();
+        previewFile=file;
+        try{
+            final MediaPlayer p=new MediaPlayer();player=p;
+            p.setDataSource(file.getAbsolutePath());p.prepare();
+            final int duration=p.getDuration();
+            LinearLayout panel=column();panel.setPadding(dp(20),dp(12),dp(20),dp(8));
+            TextView info=txt("Combined clean audio • accepted takes only",14,FG);add(panel,info,0);
+            final TextView time=heading("00:00 / "+playbackTime(duration),17);add(panel,time,12);
+            final SeekBar seek=new SeekBar(this);seek.setMax(Math.max(1,duration));seek.setContentDescription("Seek combined recording");add(panel,seek,4);
+            final Button toggle=button("Pause",ACCENT,BG,()->{});add(panel,toggle,8);
+            final AlertDialog dialog=new AlertDialog.Builder(this).setTitle(readyLabel(from,to)).setView(panel).setPositiveButton("Close",null).create();
+            previewDialog=dialog;
+            final boolean[] dragging={false};
+            toggle.setOnClickListener(v->{
+                if(player!=p)return;
+                try{if(p.isPlaying()){p.pause();toggle.setText("Play");}else{if(p.getCurrentPosition()>=duration-100)p.seekTo(0);p.start();toggle.setText("Pause");}}catch(Exception ex){toast("Playback error");dialog.dismiss();}
+            });
+            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onProgressChanged(SeekBar bar,int value,boolean user){if(user)time.setText(playbackTime(value)+" / "+playbackTime(duration));}
+                public void onStartTrackingTouch(SeekBar bar){dragging[0]=true;}
+                public void onStopTrackingTouch(SeekBar bar){dragging[0]=false;if(player==p)try{p.seekTo(bar.getProgress());}catch(Exception ignored){}}
+            });
+            final Runnable poll=new Runnable(){public void run(){
+                if(player!=p||!dialog.isShowing())return;
+                try{if(!dragging[0]){int pos=p.getCurrentPosition();seek.setProgress(pos);time.setText(playbackTime(pos)+" / "+playbackTime(duration));}ui.postDelayed(this,250);}catch(Exception ignored){}
+            }};
+            p.setOnCompletionListener(done->{if(player==p){toggle.setText("Replay");seek.setProgress(duration);time.setText(playbackTime(duration)+" / "+playbackTime(duration));}});
+            p.setOnErrorListener((mp,what,extra)->{toast("Playback error");dialog.dismiss();return true;});
+            dialog.setOnDismissListener(d->{ui.removeCallbacks(poll);if(previewDialog==dialog)previewDialog=null;if(player==p)releasePlayer();});
+            dialog.show();p.start();ui.post(poll);
+        }catch(Exception ex){if(previewDialog!=null)previewDialog.dismiss();releasePlayer();toast("Playback failed: "+ex.getMessage());}
+    }
     private void exportMenu(){if(recording||busy)return;if(countDone()!=segments.length()){toast("Accept every passage first");return;}String[] options={"Clean WAV narration","Production ZIP (WAV + script + timing + raw takes)"};new AlertDialog.Builder(this).setTitle("Export completed story").setItems(options,(d,w)->{
         Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType(w==0?"audio/wav":"application/zip");String title=data.optString("title").replaceAll("[^a-zA-Z0-9 _-]","_");i.putExtra(Intent.EXTRA_TITLE,title+(w==0?".wav":"_production.zip"));startActivityForResult(i,w==0?EXPORT_WAV:EXPORT_ZIP);
     }).show();}
     @Override protected void onActivityResult(int req,int result,Intent i){super.onActivityResult(req,result,i);if(result!=RESULT_OK||i==null||i.getData()==null)return;
         Uri u=i.getData();if(req==IMPORT){try(InputStream in=getContentResolver().openInputStream(u)){if(in==null)throw new IOException("Unable to open document");scriptInput.setText(new String(readBytes(in,1000000),StandardCharsets.UTF_8));if(titleInput.getText().length()==0)titleInput.setText("Imported story");}catch(Exception ex){toast("Import failed: "+ex.getMessage());}}
+        else if(req==EXPORT_READY){final int from=readyFrom,to=readyTo;new AlertDialog.Builder(this).setTitle("Export ready passages").setMessage("Clean mode matches the combined preview. Natural mode keeps the full accepted takes. Unfinished passages are excluded.").setPositiveButton("Clean",(d,w)->exportReady(u,from,to,true)).setNeutralButton("Natural",(d,w)->exportReady(u,from,to,false)).setNegativeButton("Cancel",null).show();}
         else if(req==EXPORT_WAV||req==EXPORT_ZIP){new AlertDialog.Builder(this).setTitle("Audio finishing").setMessage("Clean mode trims quiet edges, gently balances volume and adds short gaps. Natural mode preserves the full takes. Internal dramatic pauses are not cut.").setPositiveButton("Clean",(d,w)->export(u,req==EXPORT_ZIP,true)).setNeutralButton("Natural",(d,w)->export(u,req==EXPORT_ZIP,false)).setNegativeButton("Cancel",null).show();}
     }
     private void export(Uri uri,boolean zip,boolean clean){
@@ -266,6 +396,7 @@ public class MainActivity extends Activity {
     }
     private void entry(ZipOutputStream z,String name,String text)throws IOException{z.putNextEntry(new ZipEntry(name));z.write(text.getBytes(StandardCharsets.UTF_8));z.closeEntry();}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override protected void onStop(){if(recording)stopRecording();releasePlayer();super.onStop();}
+    @Override protected void onStart(){super.onStart();foreground=true;}
+    @Override protected void onStop(){foreground=false;if(recording)stopRecording();if(previewDialog!=null)previewDialog.dismiss();releasePlayer();super.onStop();}
     @Override public void onBackPressed(){if(recording||busy){toast("Stop or finish processing first");return;}if(recordScreen){safeSave();showLibrary();}else if(titleInput!=null&&scriptInput!=null&&project==null){titleInput=null;scriptInput=null;showLibrary();}else super.onBackPressed();}
 }

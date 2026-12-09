@@ -14,6 +14,14 @@ public class WavEngineTest {
         WavEngine.assemble(parts,out);if(out.size()!=44+2*WavEngine.total(parts))throw new AssertionError("WAV length");
         if(!new String(out.toByteArray(),0,4).equals("RIFF"))throw new AssertionError("Header");
         if(!WavEngine.timestamp(r).equals("00:00:01,000"))throw new AssertionError("Timing");
-        file.delete();System.out.println("WAV trimming, gain, assembly and timestamps passed");
+        List<int[]> ranges=WavEngine.consecutiveRanges(new boolean[]{true,true,true,true,false,true,true,true,true,true});
+        if(ranges.size()!=2||!Arrays.equals(ranges.get(0),new int[]{0,3})||!Arrays.equals(ranges.get(1),new int[]{5,9}))throw new AssertionError("Nonconsecutive takes were not split");
+        if(!WavEngine.consecutiveRanges(new boolean[]{false,false}).isEmpty())throw new AssertionError("Unready passages included");
+        ranges=WavEngine.consecutiveRanges(new boolean[]{false,true,false,true,true,false});
+        if(ranges.size()!=2||!Arrays.equals(ranges.get(0),new int[]{1,1})||!Arrays.equals(ranges.get(1),new int[]{3,4}))throw new AssertionError("Single and trailing ranges");
+        ranges=WavEngine.consecutiveRanges(new boolean[]{true,true,true});
+        if(ranges.size()!=1||!Arrays.equals(ranges.get(0),new int[]{0,2}))throw new AssertionError("Complete story");
+        if(!WavEngine.consecutiveRanges(new boolean[0]).isEmpty())throw new AssertionError("Empty story");
+        file.delete();System.out.println("WAV trimming, gain, assembly, timestamps and consecutive-ready range tests passed");
     }
 }

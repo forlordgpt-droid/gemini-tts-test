@@ -21,7 +21,23 @@ final class WavEngine {
     }
     static void writeLE(RandomAccessFile f,long n)throws IOException{for(int i=0;i<4;i++)f.write((int)(n>>(i*8))&255);}
     static long samples(File f){return Math.max(0,(f.length()-44)/2);}
-    static int readSample(RandomAccessFile f)throws IOException{return (short)(f.readUnsignedByte()|(f.readUnsignedByte()<<8));}
+    static int readSample(InputStream in)throws IOException{
+        int low=in.read(),high=in.read();if(low<0||high<0)throw new EOFException("Truncated WAV file");
+        return (short)(low|(high<<8));
+    }
+    static InputStream at(File file,long offset)throws IOException{
+        FileInputStream in=new FileInputStream(file);
+        try{in.getChannel().position(offset);return new BufferedInputStream(in,65536);}catch(IOException ex){in.close();throw ex;}
+    }
+    static List<int[]> consecutiveRanges(boolean[] ready){
+        ArrayList<int[]> ranges=new ArrayList<>();
+        for(int i=0;i<ready.length;){
+            if(!ready[i]){i++;continue;}
+            int start=i++;while(i<ready.length&&ready[i])i++;
+            ranges.add(new int[]{start,i-1});
+        }
+        return ranges;
+    }
     static class Part {
         final File file; final long start,end;final double gain;
         Part(File f,long s,long e,double g){file=f;start=s;end=e;gain=g;}
@@ -30,8 +46,7 @@ final class WavEngine {
     static Part analyze(File file,boolean trim,boolean normalize)throws IOException{
         long count=samples(file), first=-1,last=-1, pos=0;double sum=0;long voiced=0;int peak=0;
         if(count==0)throw new IOException("An accepted take is empty");
-        try(RandomAccessFile f=new RandomAccessFile(file,"r")){
-            f.seek(44);
+        try(InputStream f=at(file,44)){
             while(pos<count){
                 int n=(int)Math.min(BLOCK,count-pos);double sq=0;int pk=0;
                 for(int i=0;i<n;i++){int v=readSample(f);sq+=(double)v*v;pk=Math.max(pk,Math.abs(v));}
@@ -55,8 +70,8 @@ final class WavEngine {
         byte[] silence=new byte[GAP*2];int fade=RATE*8/1000;
         for(int idx=0;idx<parts.size();idx++){
             Part p=parts.get(idx);
-            try(RandomAccessFile f=new RandomAccessFile(p.file,"r")){
-                f.seek(44+p.start*2);long len=p.length();
+            try(InputStream f=at(p.file,44+p.start*2)){
+                long len=p.length();
                 for(long i=0;i<len;i++){
                     int raw=readSample(f);double edge=Math.min(1.0,Math.min((i+1.0)/fade,(len-i)/(double)fade));
                     int value=(int)Math.round(raw*p.gain*edge);
