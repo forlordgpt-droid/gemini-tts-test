@@ -1,0 +1,9 @@
+import { chromium } from 'playwright';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+const root=process.cwd(), part=Number(process.argv[2]||0), parts=Number(process.argv[3]||10);
+const mime={'.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.json':'application/json'};
+const server=http.createServer(async(req,res)=>{try{const p=path.resolve(root,'.'+new URL(req.url,'http://localhost').pathname);if(!p.startsWith(root+path.sep))throw Error('path');res.setHeader('Content-Type',mime[path.extname(p)]||'application/octet-stream');res.end(await fs.readFile(p))}catch(e){res.statusCode=404;res.end('Not found')}});await new Promise(r=>server.listen(8080,'127.0.0.1',r));
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-networking','--disable-renderer-backgrounding']});
+try{const page=await browser.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:1});page.on('pageerror',e=>console.error('PAGE ERROR',e));page.on('console',m=>{if(m.type()==='error')console.error(m.text())});await page.goto('http://127.0.0.1:8080/index.html',{waitUntil:'load'});await page.waitForFunction(()=>window.ready===true,{},{timeout:30000});await fs.mkdir('frames',{recursive:true});let start=Math.round(600*part/parts),end=Math.round(600*(part+1)/parts);for(let f=start;f<end;f++){let d=await page.evaluate(t=>window.renderFrame(t),f/30);await fs.writeFile('frames/'+String(f-start).padStart(4,'0')+'.jpg',Buffer.from(d,'base64'));if(f%15===0)console.log('frame',f)} }finally{await browser.close();server.close()}

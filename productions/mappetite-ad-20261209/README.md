@@ -1,0 +1,4 @@
+# Mappetite — Find your next bite
+20 seconds, 1920x1080, 30 fps. Original Three.js scene, GSAP choreography, canvas UI, Python/NumPy/SciPy audio, Chromium/Playwright frame capture, FFmpeg assembly. Ten 60-frame shards share deterministic absolute time, map geometry and route.
+Cue sheet: 0–2.5 search typing; 2.6 tap; 3–4.3 result; 4.38–5.86 route; 6.25–8.4 2D map into 3D; 8.4–10 street dive; 10–14.9 route flight; 14.9–16.27 settle; 16.27–18 arrival cards; 18.22–20 brand lockup.
+No Blender, paid image calls or secrets. Native ChatGPT ImageGen and dedicated Choreograph tool were unavailable; timing is handled by a custom cue sheet + GSAP. Food photograph: Valeria Boltneva, Pexels https://www.pexels.com/photo/a-plate-with-a-steak-and-lemon-on-it-27305268/ (Pexels license https://www.pexels.com/license/); built-in illustrated fallback if download fails. Fictional demo restaurant, rating, price, distance and hours.
