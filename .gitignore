@@ -1,4 +1,5 @@
-KIE-KEY.env
-.env
-*.wav
-__pycache__/
+/.gradle/
+/build/
+/app/build/
+/local.properties
+*.iml
