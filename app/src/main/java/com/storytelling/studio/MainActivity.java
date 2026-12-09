@@ -154,6 +154,7 @@ public class MainActivity extends Activity {
     private void toggleRecord(){if(busy)return;if(recording){stopRecording();return;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);return;}startRecording();}
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==MIC&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED&&recordScreen)startRecording();else if(r==MIC)toast("Microphone permission is required to record.");}
     private void startRecording(){
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},MIC);return;}
         releasePlayer();try{
             int min=AudioRecord.getMinBufferSize(WavEngine.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             if(min<=0)throw new IOException("This device does not support 44.1 kHz mono recording");
