@@ -118,23 +118,65 @@ public class MainActivity extends Activity {
     private String accepted(){return current().optString("accepted","");}
     private int countDone(){int n=0;for(int i=0;i<segments.length();i++)if(!segments.optJSONObject(i).optString("accepted","").isEmpty())n++;return n;}
     private void showRecorder(){
-        recordScreen=true;init(data.optString("title"),"Read naturally. Record, review, and accept each passage.");
-        progress=txt("",15,ACCENT);add(body,progress,0);
-        ProgressBar completion=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);completion.setMax(segments.length());completion.setProgress(countDone());completion.setProgressTintList(ColorStateList.valueOf(ACCENT));add(body,completion,8);
-        LinearLayout nav=row();prevButton=secondary("‹ Previous",()->move(index-1));nextButton=secondary("Next ›",()->move(index+1));weighted(nav,prevButton);weighted(nav,secondary("Jump",this::jump));weighted(nav,nextButton);add(body,nav,8);
-        LinearLayout panel=column();panel.setBackground(bg(PANEL,18));panel.setPadding(dp(18),dp(16),dp(18),dp(18));
-        if(index>0)add(panel,txt("PREVIOUS  •  "+ellipsize(segments.optJSONObject(index-1).optString("text"),105),13,MUTED),0);
-        scriptView=heading(currentText(),textSize);scriptView.setLineSpacing(dp(7),1.1f);scriptView.setTextIsSelectable(true);add(panel,scriptView,18);
-        if(index+1<segments.length())add(panel,txt("NEXT  •  "+ellipsize(segments.optJSONObject(index+1).optString("text"),105),13,MUTED),18);
-        add(body,panel,12);paceLabel=txt("",13,MUTED);add(body,paceLabel,8);
-        LinearLayout settings=row();weighted(settings,secondary("A−",()->adjustText(-2)));weighted(settings,secondary("A+",()->adjustText(2)));weighted(settings,secondary("Pace",this::choosePace));add(body,settings,8);
-        clock=heading("00:00",25);meter=txt("Microphone level",13,MUTED);add(body,clock,14);add(body,meter,0);level=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);level.setMax(100);level.setProgressTintList(ColorStateList.valueOf(ACCENT));add(body,level,4);
-        status=txt("",14,MUTED);add(body,status,8);
-        recordButton=button("● Record passage",RED,Color.WHITE,this::toggleRecord);add(body,recordButton,10);
-        LinearLayout actions=row();playButton=secondary("▶ Listen",this::listen);discardButton=secondary("Discard retake",this::discard);weighted(actions,playButton);weighted(actions,discardButton);add(body,actions,8);
-        acceptButton=button("Accept & next",ACCENT,BG,this::accept);add(body,acceptButton,8);
-        exportButton=secondary("Export narration / production pack",this::exportMenu);add(body,exportButton,16);add(body,secondary("Save & return to stories",()->{if(recording||busy){toast("Stop recording first");return;}safeSave();showLibrary();}),8);
+        recordScreen=true;
+        // Recording controls are fixed to the screen; only the passage panel scrolls.
+        root=column();root.setBackgroundColor(BG);root.setPadding(dp(12),dp(8),dp(12),dp(8));
+        root.setOnApplyWindowInsetsListener((v,in)->{
+            v.setPadding(dp(12)+in.getSystemWindowInsetLeft(),dp(8)+in.getSystemWindowInsetTop(),dp(12)+in.getSystemWindowInsetRight(),dp(8)+in.getSystemWindowInsetBottom());
+            return in.consumeSystemWindowInsets();
+        });
+        getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
+        LinearLayout header=row();
+        LinearLayout labels=column();
+        TextView storyTitle=heading(data.optString("title"),20);storyTitle.setSingleLine(true);storyTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        add(labels,storyTitle,0);
+        progress=txt("",13,ACCENT);progress.setSingleLine(true);progress.setEllipsize(android.text.TextUtils.TruncateAt.END);add(labels,progress,3);
+        header.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
+        Button more=secondary("More ⋮",this::recorderMenu);more.setMinWidth(dp(68));more.setMinHeight(dp(44));
+        header.addView(more,new LinearLayout.LayoutParams(-2,-2));
+        add(root,header,0);
+        ProgressBar completion=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);completion.setMax(segments.length());completion.setProgress(countDone());completion.setProgressTintList(ColorStateList.valueOf(ACCENT));add(root,completion,3);
+        LinearLayout nav=row();prevButton=secondary("‹ Previous",()->move(index-1));nextButton=secondary("Next ›",()->move(index+1));
+        weighted(nav,prevButton);weighted(nav,secondary("Jump",this::jump));weighted(nav,nextButton);add(root,nav,4);
+
+        ScrollView passageScroll=new ScrollView(this);
+        passageScroll.setFillViewport(true);
+        passageScroll.setVerticalScrollBarEnabled(true);
+        passageScroll.setBackground(bg(PANEL,16));
+        LinearLayout panel=column();panel.setPadding(dp(16),dp(14),dp(16),dp(14));
+        if(index>0)add(panel,txt("PREVIOUS  •  "+ellipsize(segments.optJSONObject(index-1).optString("text"),85),12,MUTED),0);
+        scriptView=heading(currentText(),textSize);scriptView.setLineSpacing(dp(6),1.08f);scriptView.setTextIsSelectable(true);add(panel,scriptView,index>0?12:0);
+        if(index+1<segments.length())add(panel,txt("NEXT  •  "+ellipsize(segments.optJSONObject(index+1).optString("text"),85),12,MUTED),14);
+        passageScroll.addView(panel,new ScrollView.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams passageParams=new LinearLayout.LayoutParams(-1,0,1);passageParams.topMargin=dp(6);root.addView(passageScroll,passageParams);
+
+        // The primary actions immediately follow the text area and never scroll off-screen.
+        recordButton=button("● Record passage",RED,Color.WHITE,this::toggleRecord);add(root,recordButton,7);
+        LinearLayout actions=row();playButton=secondary("▶ Listen",this::listen);discardButton=secondary("Discard retake",this::discard);weighted(actions,playButton);weighted(actions,discardButton);add(root,actions,5);
+        acceptButton=button("Accept & next",ACCENT,BG,this::accept);add(root,acceptButton,5);
+
+        // Keep feedback compact below the controls, with no large empty meter area.
+        LinearLayout monitor=row();
+        clock=heading("00:00",17);clock.setSingleLine(true);monitor.addView(clock,new LinearLayout.LayoutParams(-2,-2));
+        level=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);level.setMax(100);level.setProgressTintList(ColorStateList.valueOf(ACCENT));level.setContentDescription("Microphone level");LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(0,dp(10),1);mp.leftMargin=dp(12);monitor.addView(level,mp);add(root,monitor,7);
+        paceLabel=txt("",12,MUTED);paceLabel.setSingleLine(true);paceLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);add(root,paceLabel,2);
+        status=txt("",12,MUTED);status.setMaxLines(2);status.setEllipsize(android.text.TextUtils.TruncateAt.END);add(root,status,2);
+        exportButton=null;
+        setContentView(root);
         refresh();
+    }
+    private void recorderMenu(){
+        if(recording||busy){toast("Stop or finish processing first");return;}
+        String[] items={"Smaller text","Larger text","Target narration pace","Export narration / production pack","Save & return to stories"};
+        new AlertDialog.Builder(this).setTitle("Recording options").setItems(items,(d,w)->{
+            switch(w){
+                case 0:adjustText(-2);break;
+                case 1:adjustText(2);break;
+                case 2:choosePace();break;
+                case 3:exportMenu();break;
+                case 4:safeSave();showLibrary();break;
+            }
+        }).show();
     }
     private String ellipsize(String s,int n){return s.length()>n?s.substring(0,n-1)+"…":s;}
     private void adjustText(int delta){textSize=Math.max(17,Math.min(42,textSize+delta));scriptView.setTextSize(textSize);safeSave();}
@@ -147,7 +189,7 @@ public class MainActivity extends Activity {
         progress.setText("Passage "+(index+1)+" of "+segments.length()+"  •  "+countDone()+" accepted");
         paceLabel.setText(words(currentText())+" words  •  "+targetWpm+" wpm target  •  ~"+Math.max(1,Math.round(words(currentText())*60f/targetWpm))+" sec");
         recordButton.setText(recording?"■ Stop & save take":(hasPending||hasAccepted?"● Record a new take":"● Record passage"));
-        recordButton.setEnabled(!busy);playButton.setEnabled(!locked&&(hasPending||hasAccepted));discardButton.setEnabled(!locked&&hasPending);acceptButton.setEnabled(!locked&&(hasPending||hasAccepted));prevButton.setEnabled(!locked&&index>0);nextButton.setEnabled(!locked&&index+1<segments.length());exportButton.setEnabled(!locked&&countDone()==segments.length());
+        recordButton.setEnabled(!busy);playButton.setEnabled(!locked&&(hasPending||hasAccepted));discardButton.setEnabled(!locked&&hasPending);acceptButton.setEnabled(!locked&&(hasPending||hasAccepted));prevButton.setEnabled(!locked&&index>0);nextButton.setEnabled(!locked&&index+1<segments.length());if(exportButton!=null)exportButton.setEnabled(!locked&&countDone()==segments.length());
         status.setText(recording?"Recording your real voice…":busy?"Processing audio…":hasPending?"New take saved locally. Listen or accept.":hasAccepted?"Accepted take saved. You may record another.":"Ready to record. Keep your phone steady.");
         status.setTextColor(recording?RED:hasAccepted?ACCENT:MUTED);
     }
