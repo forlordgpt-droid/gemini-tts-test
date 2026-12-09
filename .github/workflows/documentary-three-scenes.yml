@@ -1,0 +1,107 @@
+name: Documentary 3D scene render
+on:
+  push:
+    branches: [historical-documentary-voice-20261209]
+    paths: ['.github/workflows/documentary-three-scenes.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - shot: press
+            frames: 90
+          - shot: desk
+            frames: 111
+          - shot: decision
+            frames: 69
+    steps:
+      - name: Prepare renderer
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts three@0.179.1 gsap@3.13.0 puppeteer-core@24.16.0
+          google-chrome --version
+          ffmpeg -version | head -1
+      - name: Create offline scene and render
+        env:
+          SHOT: ${{ matrix.shot }}
+          FRAMES: ${{ matrix.frames }}
+        run: |
+          cat > render.mjs <<'EOF'
+          import fs from 'node:fs/promises';
+          import {spawn} from 'node:child_process';
+          import {once} from 'node:events';
+          import puppeteer from 'puppeteer-core';
+          const [three,gsap]=await Promise.all([fs.readFile('node_modules/three/build/three.cjs','utf8'),fs.readFile('node_modules/gsap/dist/gsap.min.js','utf8')]);
+          const shot=process.env.SHOT,frames=Number(process.env.FRAMES),dur=frames/30;
+          const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-networking'],defaultViewport:{width:1920,height:1080}});
+          try{
+          const p=await b.newPage();p.on('pageerror',e=>console.error(e));await p.setContent('<html><body style="margin:0;background:#0b1420"></body></html>');
+          await p.evaluate(src=>{const module={exports:{}};new Function('exports','module',src)(module.exports,module);window.THREE=module.exports},three);
+          await p.evaluate(src=>(0,eval)(src),gsap);
+          const info=await p.evaluate(({shot,dur})=>{
+          const T=window.THREE,gs=window.gsap;gs.ticker.sleep();const W=1920,H=1080;
+          const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power'});r.setSize(W,H,false);r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.15;r.outputColorSpace=T.SRGBColorSpace;document.body.appendChild(r.domElement);
+          const cam=new T.PerspectiveCamera(40,W/H,.1,100),s=new T.Scene();s.background=new T.Color(0x0b1722);s.fog=new T.FogExp2(0x0b1722,.033);
+          let seed=33;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+          function tex(draw,w=512,h=512){let c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const q=new T.CanvasTexture(c);q.colorSpace=T.SRGBColorSpace;return q}
+          const woodtex=tex((g,w,h)=>{g.fillStyle='#72513b';g.fillRect(0,0,w,h);for(let i=0;i<1500;i++){let y=rand()*h;g.strokeStyle='rgba('+(i%2?'190,150,108':'20,12,10')+','+(rand()*.12)+')';g.beginPath();g.moveTo(0,y);g.bezierCurveTo(w*.3,y+rand()*5,w*.7,y+rand()*4,w,y+rand()*7);g.stroke()}});
+          const pagetex=tex((g,w,h)=>{g.fillStyle='#e3d9c5';g.fillRect(0,0,w,h);g.fillStyle='#444b4c';g.font='bold 30px sans-serif';g.fillText('INTELLIGENCE REVIEW',28,57);g.fillStyle='#9b7f51';g.fillRect(28,76,425,3);for(let i=0;i<18;i++){g.fillStyle=i%5===0?'#666761':'#9c988e';g.fillRect(28,109+i*18,120+rand()*300,3+i%4)}g.font='17px sans-serif';g.fillText('ILLUSTRATIVE DOCUMENT',28,h-24)});
+          const monitex=tex((g,w,h)=>{g.fillStyle='#0a2232';g.fillRect(0,0,w,h);g.fillStyle='#90c9da';g.font='bold 26px sans-serif';g.fillText('ARCHIVE / REVIEW',24,45);g.strokeStyle='#3c6575';for(let i=0;i<13;i++){g.strokeRect(24,68+i*31,w-48,24);g.fillStyle='#507b88';g.fillRect(35,77+i*31,55+rand()*250,5);g.fillStyle='#8db8bf';g.fillRect(w-114,77+i*31,48,5)}});
+          const shadowtex=tex((g,w,h)=>{let q=g.createRadialGradient(w/2,h/2,0,w/2,h/2,w/2);q.addColorStop(0,'rgba(0,0,0,.75)');q.addColorStop(.45,'rgba(0,0,0,.3)');q.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=q;g.fillRect(0,0,w,h)},128,128);
+          const mat=(color,roughness=.6,metalness=0,more={})=>new T.MeshStandardMaterial({color,roughness,metalness,...more});
+          const M={dark:mat(0x15222e),navy:mat(0x233b55),floor:mat(0x192630,.91),wood:mat(0xd1bea3,.48,0,{map:woodtex}),steel:mat(0x73838e,.28,.62),black:mat(0x111820),paper:mat(0xe4d9c7,.86),folder:mat(0xae8d5e,.85),seat:mat(0x33414d,.7),gold:mat(0xc3a270,.34,.6)};
+          const pg=new T.MeshStandardMaterial({map:pagetex,roughness:.84});
+          function mesh(geo,m,p,rot){let o=new T.Mesh(geo,m);o.position.set(...p);if(rot)o.rotation.set(...rot);s.add(o);return o}
+          function box(p,d,m,rot){return mesh(new T.BoxGeometry(...d),m,p,rot)}
+          function cyl(p,r1,r2,h,m,rot){return mesh(new T.CylinderGeometry(r1,r2,h,24),m,p,rot)}
+          function rod(a,b,rr,m){a=new T.Vector3(...a);b=new T.Vector3(...b);let d=b.clone().sub(a),o=cyl(a.clone().add(b).multiplyScalar(.5).toArray(),rr,rr,d.length(),m);o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());return o}
+          function shadow(p,x,z){return mesh(new T.PlaneGeometry(x,z),new T.MeshBasicMaterial({map:shadowtex,transparent:true,depthWrite:false}),p,[-Math.PI/2,0,0])}
+          function light(kind,color,intensity,p){let l=kind==='p'?new T.PointLight(color,intensity,0,2):new T.DirectionalLight(color,intensity);l.position.set(...p);s.add(l)}
+          s.add(new T.HemisphereLight(0xccdce8,0x443128,1.45));light('d',0xfbe1b5,2.1,[-4,7,4]);light('d',0x8fb4e2,2.3,[4,4,-4]);box([0,-.12,0],[28,.24,28],M.floor);
+          let start,end,target;
+          if(shot==='press'){
+          box([0,4,-5],[18,8,.5],M.navy);box([0,.06,-.7],[12,.25,5.7],M.dark);
+          for(let i=0;i<17;i++){let x=(i-8)*.9;box([x,3.7,-4.65],[.18,7.4,.38],M.dark);box([x+.18,3.7,-4.43],[.028,7.4,.04],M.steel)}
+          for(let x of [-5.5,5.5]){cyl([x,2.65,-3.5],.33,.45,5.1,M.dark);cyl([x,.17,-3.5],.54,.54,.25,M.steel);box([x,5.31,-3.5],[1.1,.2,1.1],M.dark)}
+          shadow([0,.2,0],4,3);box([0,.43,0],[1.52,.33,1.04],M.black);box([0,1.02,0],[1.1,1.06,.82],M.wood);box([0,1.59,0],[1.62,.16,1],M.wood);box([0,1.03,.44],[.89,.75,.05],M.navy);
+          for(let x of [-.32,.32]){rod([x,1.67,-.03],[x*.55,2,.19],.019,M.steel);mesh(new T.CapsuleGeometry(.054,.11,6,12),M.black,[x*.55,2.03,.21],[Math.PI/2.6,0,0])}
+          const seal=tex((g,w,h)=>{g.clearRect(0,0,w,h);g.strokeStyle='#d2b278';g.lineWidth=8;g.beginPath();g.arc(w/2,h/2,w*.43,0,7);g.stroke();g.lineWidth=3;g.beginPath();g.arc(w/2,h/2,w*.36,0,7);g.stroke();g.fillStyle='#d2b278';g.textAlign='center';g.font='bold 51px sans-serif';g.fillText('U.S.',w/2,h/2+8);g.font='19px sans-serif';g.fillText('BRIEFING',w/2,h/2+48)},256,256);
+          mesh(new T.PlaneGeometry(.55,.55),new T.MeshBasicMaterial({map:seal,transparent:true}),[0,1.04,.471]);light('p',0x91b9ed,80,[0,4,-2.5]);start=[-5,5.7,7.7];end=[-1.5,2.5,5.7];target=[0,1.45,0];
+          }else if(shot==='desk'){
+          box([0,3,-5],[18,6,.4],M.navy);box([0,1.11,0],[6.7,.17,3.5],M.wood);for(let x of [-2.9,2.9])for(let z of [-1.4,1.4])box([x,.52,z],[.16,1,.16],M.black);
+          for(let i=0;i<10;i++)box([-1.85+(rand()-.5)*.15,1.215+i*.025,-.52+(rand()-.5)*.14],[1.2,.019,.87],i%3===0?M.folder:M.paper,[0,(rand()-.5)*.12,0]);
+          box([.10,1.22,.50],[1.44,.055,1.10],M.folder,[0,.13,0]);mesh(new T.PlaneGeometry(1.25,.9),pg,[.08,1.255,.5],[-Math.PI/2,0,-.13]);for(let i=0;i<6;i++)box([1.53,1.23+i*.026,-.08],[.93,.022,1.28],i%2?M.paper:M.folder,[0,.19+(rand()-.5)*.06,0]);
+          box([1.48,1.32,-1.12],[1.8,.08,.66],M.black);box([1.48,1.69,-1.2],[.15,.68,.16],M.steel);box([1.48,2.03,-1.18],[2.12,1.26,.12],M.black);mesh(new T.PlaneGeometry(1.98,1.1),new T.MeshBasicMaterial({map:monitex}),[1.48,2.03,-1.111]);
+          box([1.49,1.23,.68],[1.2,.05,.37],M.black);for(let i=0;i<13;i++)for(let j=0;j<4;j++)box([.98+i*.077,1.265,.56+j*.077],[.061,.011,.057],M.steel);
+          shadow([-2.3,1.203,-1.13],1.45,1.45);cyl([-2.3,1.26,-1.13],.39,.42,.1,M.black);rod([-2.3,1.31,-1.13],[-2.3,2.34,-1.13],.044,M.steel);rod([-2.3,2.34,-1.13],[-1.65,2.55,-.67],.041,M.steel);cyl([-1.65,2.45,-.67],.19,.40,.32,M.dark);cyl([-1.65,2.27,-.67],.32,.32,.045,new T.MeshBasicMaterial({color:0xffd4a0}));light('p',0xffd4a0,18,[-1.64,2.22,-.65]);shadow([-1.85,1.201,-.52],2.1,1.5);shadow([.1,1.202,.5],2.5,1.8);cyl([-.95,1.37,.9],.16,.145,.32,mat(0x4a5b66,.28));cyl([-.95,1.535,.9],.137,.137,.008,mat(0x302318,.9));rod([.78,1.27,.94],[1.15,1.27,.56],.025,M.gold);start=[-4,4.3,4.8];end=[.35,3.9,3.4];target=[-.15,1.32,0];
+          }else{
+          box([0,3.6,-5],[18,7.2,.4],M.navy);for(let i=0;i<10;i++)box([(i-4.5)*1.65,3.1,-4.7],[1.4,5.6,.16],M.dark);
+          box([0,1.03,0],[6.8,.20,3.2],M.wood);for(let x of [-2.9,2.9])box([x,.45,0],[.48,.9,1.4],M.black);
+          for(let x of [-2.45,-.8,.8,2.45])for(let z of [-2.3,2.3]){box([x,.54,z],[1.02,.18,.86],M.seat);box([x,1.12,z+Math.sign(z)*.34],[1.04,1,.17],M.seat);cyl([x,.26,z],.06,.07,.45,M.steel);rod([x-.39,.17,z],[x+.39,.17,z],.035,M.steel)}
+          for(let x of [-1.3,1.3]){box([x,1.16,-.44],[1.05,.05,.74],M.folder,[0,.09*Math.sign(x),0]);mesh(new T.PlaneGeometry(.85,.6),pg,[x,1.187,-.44],[-Math.PI/2,0,.09*Math.sign(x)])}
+          for(let x of [-2.4,0,2.4])cyl([x,1.26,-.42],.065,.075,.22,new T.MeshStandardMaterial({color:0xa6bbc6,metalness:.1,roughness:.18,transparent:true,opacity:.48}));
+          light('p',0xffd9a5,65,[0,4.5,0]);start=[4.8,4.5,4];end=[1.7,3.2,3.3];target=[0,1.15,-.2];
+          }
+          const st={x:start[0],y:start[1],z:start[2]};const tl=gs.timeline({paused:true}).to(st,{x:end[0],y:end[1],z:end[2],duration:dur,ease:'power1.inOut'});
+          window.draw=f=>{tl.totalTime(f/30,false);cam.position.set(st.x,st.y,st.z);cam.lookAt(...target);r.render(s,cam);return r.domElement.toDataURL('image/jpeg',.94).split(',')[1]};
+          const gl=r.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');return {three:T.REVISION,gsap:gs.version,renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)};
+          },{shot,dur});console.log(JSON.stringify(info));
+          const ff=spawn('ffmpeg',['-y','-v','error','-f','image2pipe','-framerate','30','-vcodec','mjpeg','-i','pipe:0','-c:v','libx264','-preset','veryfast','-crf','18','-threads','2','-pix_fmt','yuv420p','-an',shot+'.mp4'],{stdio:['pipe','inherit','inherit']});const done=once(ff,'close');
+          for(let f=0;f<frames;f++){let z=await p.evaluate(f=>window.draw(f),f);if(!ff.stdin.write(Buffer.from(z,'base64')))await once(ff.stdin,'drain');if(f%15===0)console.log('Frame',f,'/',frames)}
+          ff.stdin.end();const [code]=await done;if(code!==0)throw new Error('FFmpeg failure '+code);
+          }finally{await b.close()}
+          EOF
+          node render.mjs
+          ffprobe -v error -show_entries stream=width,height,nb_frames,r_frame_rate -of json "$SHOT.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scene-${{ matrix.shot }}
+          path: ${{ matrix.shot }}.mp4
+          retention-days: 1
+          if-no-files-found: error
