@@ -4,6 +4,9 @@ on:
     branches: [mappetite-ad-20261209]
     paths: ['productions/mappetite-ad-20261209/**', '.github/workflows/mappetite-ad-20261209.yml']
   workflow_dispatch:
+concurrency:
+  group: mappetite-final-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,6 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Install pinned 3D and animation libraries
         run: npm install --no-audit --no-fund three@0.180.0 gsap@3.13.0 playwright@1.55.0
       - name: Fetch licensed food photograph
@@ -53,6 +58,8 @@ jobs:
           pattern: mappetite-part-*
           path: clips
           merge-multiple: true
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Original stereo music and sound effects
         run: |
           python -m pip install numpy scipy
