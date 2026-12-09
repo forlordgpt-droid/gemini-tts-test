@@ -39,6 +39,7 @@ const blocks=[],trees=[];
 for(let ix=0;ix<3;ix++)for(let iz=0;iz<3;iz++){
  let x=(roadX[ix]+roadX[ix+1])/2,z=(roadZ[iz]+roadZ[iz+1])/2;
  if(ix===2&&iz===0){blocks.push({x:7.1,z:-7.9,w:4.0,d:4.3,h:2.35,joe:true});trees.push([9.05,-10.35]);continue}
+ if(ix===2&&iz===1){trees.push([9.5,2.0],[5.1,2.4],[9.5,-1.9]);continue}
  if(ix===0&&iz===1){trees.push([x-1.1,z-1.4],[x+1.1,z+.9],[x-.9,z+2.0]);continue}
  if(ix===1&&iz===2){trees.push([x-1.2,z-1.9],[x+1.15,z+1.1],[x-1.2,z+2]);continue}
  for(let k=0;k<2;k++){blocks.push({x:x+(.2-rand()*.4),z:z+(k?1.75:-1.75),w:3.5+rand()*.5,d:2.5+rand()*.35,h:2.8+rand()*3.8});}
@@ -54,19 +55,19 @@ function mapBase(c,labels=true){c.fillStyle='#dce7de';c.fillRect(0,0,MW,MH);for(
 }
 mapBase(tc,false);const terrainTex=new T.CanvasTexture(terrainCanvas);terrainTex.colorSpace=T.SRGBColorSpace;terrainTex.anisotropy=8;
 const city=new T.Group();scene.add(city);
-plane(city,0,.012,0,22,36,new T.MeshBasicMaterial({map:terrainTex}));
+plane(city,0,.060,0,22,36,new T.MeshBasicMaterial({map:terrainTex}));
 box(city,0,-.36,0,22.25,.69,36.25,stone);
 const rise=new T.Group();city.add(rise);
 function facade(w,h,joe=false){let c=document.createElement('canvas');c.width=512;c.height=512;let q=c.getContext('2d');q.fillStyle=joe?'#f4f1e9':'#f6f8f6';q.fillRect(0,0,512,512);let cols=Math.max(2,Math.floor(w/.85)),rows=Math.max(1,Math.floor(h/1.15));for(let j=0;j<rows;j++){for(let i=0;i<cols;i++){let x=512*(i+.24)/cols,y=512*(j+.24)/rows,ww=512*.52/cols,hh=512*.53/rows;q.fillStyle='#c9d7d7';q.fillRect(x-5,y-5,ww+10,hh+10);let g=q.createLinearGradient(x,y,x+ww,y+hh);g.addColorStop(0,'#8cb4c2');g.addColorStop(1,'#406579');q.fillStyle=g;q.fillRect(x,y,ww,hh);q.fillStyle='rgba(255,255,255,.28)';q.fillRect(x+ww*.15,y,ww*.14,hh)}q.fillStyle='#e1e8e5';q.fillRect(0,512*(j+1)/rows-8,512,8)}let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return mat('#ffffff',{map:t})}
 function labelTex(s,fg,bg){let c=document.createElement('canvas');c.width=1024;c.height=256;let q=c.getContext('2d');q.fillStyle=bg;q.fillRect(0,0,1024,256);txt(q,s,512,130,132,fg,800,'center');let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t}
-for(const b of blocks){const g=new T.Group();g.position.set(b.x,.03,b.z);rise.add(g);plane(g,.22,.015,.25,b.w+1.5,b.d+1.5,sm);if(b.joe){box(g,0,b.h/2,0,b.w,b.h,b.d,white);box(g,0,b.h+.07,0,b.w+.18,.2,b.d+.18,trim);box(g,0,b.h+.2,0,b.w-.38,.13,b.d-.35,dark);box(g,0,.72,b.d/2+.018,b.w-.44,1.23,.025,dark);for(let i=-1;i<=1;i++){box(g,i*1.08,.75,b.d/2+.04,.89,1.03,.035,glass);box(g,i*1.08,.75,b.d/2+.065,.035,1.03,.035,trim)}box(g,0,1.52,b.d/2+.27,b.w+.18,.18,.53,orange);for(let i=-4;i<=4;i++){box(g,i*.42,1.51,b.d/2+.55,.21,.16,.055,i%2===0?trim:orange)}
+for(const b of blocks){const g=new T.Group();g.position.set(b.x,.065,b.z);rise.add(g);plane(g,.22,.015,.25,b.w+1.5,b.d+1.5,sm);if(b.joe){box(g,0,b.h/2,0,b.w,b.h,b.d,white);box(g,0,b.h+.07,0,b.w+.18,.2,b.d+.18,trim);box(g,0,b.h+.2,0,b.w-.38,.13,b.d-.35,dark);box(g,0,.72,b.d/2+.018,b.w-.44,1.23,.025,dark);for(let i=-1;i<=1;i++){box(g,i*1.08,.75,b.d/2+.04,.89,1.03,.035,glass);box(g,i*1.08,.75,b.d/2+.065,.035,1.03,.035,trim)}box(g,0,1.52,b.d/2+.27,b.w+.18,.18,.53,orange);for(let i=-4;i<=4;i++){box(g,i*.42,1.51,b.d/2+.55,.21,.16,.055,i%2===0?trim:orange)}
  const sign=new T.Mesh(new T.PlaneGeometry(3.25,.68),new T.MeshBasicMaterial({map:labelTex("JOE'S",'#ffffff','#203b43')}));sign.position.set(0,1.97,b.d/2+.025);g.add(sign);box(g,-.97,.13,b.d/2+.48,1.15,.18,.65,stone);box(g,.97,.13,b.d/2+.48,1.15,.18,.65,stone);for(let i of [-1,1]){box(g,i*1.75,.15,b.d/2+.35,.42,.3,.42,stone);const plant=new T.Mesh(new T.IcosahedronGeometry(.26,1),mat('#4ca779'));plant.position.set(i*1.75,.47,b.d/2+.35);g.add(plant)}
  }else{const fw=facade(b.w,b.h),fd=facade(b.d,b.h);box(g,0,b.h/2,0,b.w,b.h,b.d,[fd,fd,trim,white,fw,fw]);box(g,0,b.h+.045,0,b.w+.16,.13,b.d+.16,trim);box(g,0,b.h+.14,0,b.w-.45,.14,b.d-.45,stone);box(g,0,.12,0,b.w+.16,.24,b.d+.16,stone)}
 }
-const trunk=mat('#ad8c65'),leafM=[mat('#72ba8e'),mat('#89c99a'),mat('#4c9e7d')];for(const [x,z] of trees){const g=new T.Group();g.position.set(x,.03,z);rise.add(g);plane(g,.09,.01,.12,1.8,1.8,sm);let h=.85+rand()*.4;box(g,0,h/2,0,.12,h,.12,trunk);for(let i=0;i<3;i++){const l=new T.Mesh(new T.IcosahedronGeometry(.36+rand()*.13,1),leafM[i]);l.position.set((i-1)*.18,h+.16+rand()*.26,(i%2)*.16);g.add(l)}}
+const trunk=mat('#ad8c65'),leafM=[mat('#72ba8e'),mat('#89c99a'),mat('#4c9e7d')];for(const [x,z] of trees){const g=new T.Group();g.position.set(x,.065,z);rise.add(g);plane(g,.09,.01,.12,1.8,1.8,sm);let h=.85+rand()*.4;box(g,0,h/2,0,.12,h,.12,trunk);for(let i=0;i<3;i++){const l=new T.Mesh(new T.IcosahedronGeometry(.36+rand()*.13,1),leafM[i]);l.position.set((i-1)*.18,h+.16+rand()*.26,(i%2)*.16);g.add(l)}}
 const route3=new T.Group();city.add(route3);
 function segment(p,q,width,material,y){let dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz);let m=box(route3,(p[0]+q[0])/2,y,(p[1]+q[1])/2,width,.023,l,material);m.rotation.y=Math.atan2(dx,dz)}
-const routeBorder=basic('#ffffff');for(let i=1;i<route.length;i++){segment(route[i-1],route[i],.43,routeBorder,.05);segment(route[i-1],route[i],.29,blue,.075)}for(let p of route){for(let [r,m,y] of [[.215,routeBorder,.055],[.145,blue,.081]]){let d=new T.Mesh(new T.CircleGeometry(r,32),m);d.rotation.x=-Math.PI/2;d.position.set(p[0],y,p[1]);route3.add(d)}}
+const routeBorder=basic('#ffffff');for(let i=1;i<route.length;i++){segment(route[i-1],route[i],.43,routeBorder,.10);segment(route[i-1],route[i],.29,blue,.125)}for(let p of route){for(let [r,m,y] of [[.215,routeBorder,.105],[.145,blue,.131]]){let d=new T.Mesh(new T.CircleGeometry(r,32),m);d.rotation.x=-Math.PI/2;d.position.set(p[0],y,p[1]);route3.add(d)}}
 const marker=new T.Group();marker.position.set(7.1,4.35,-7.9);rise.add(marker);
 const pinShape=new T.Shape();pinShape.moveTo(0,-.62);pinShape.bezierCurveTo(-.3,-.2,-.67,.14,-.67,.58);pinShape.bezierCurveTo(-.67,1.48,.67,1.48,.67,.58);pinShape.bezierCurveTo(.67,.14,.3,-.2,0,-.62);
 const hole=new T.Path();hole.absarc(0,.59,.24,0,Math.PI*2,true);pinShape.holes.push(hole);
