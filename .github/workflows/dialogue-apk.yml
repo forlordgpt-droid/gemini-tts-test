@@ -1,7 +1,7 @@
-name: Build Storytelling Studio APK
+name: Build Dialogue Studio APK
 on:
   push:
-    branches: [storytelling-studio-android]
+    branches: [dialogue-studio-android]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,8 +18,8 @@ jobs:
       - name: Test PCM audio processing
         run: |
           mkdir -p /tmp/story-audio-tests
-          javac -d /tmp/story-audio-tests app/src/main/java/com/storytelling/studio/WavEngine.java tests/WavEngineTest.java
-          java -cp /tmp/story-audio-tests com.storytelling.studio.WavEngineTest
+          javac -d /tmp/story-audio-tests app/src/main/java/com/dialogue/studio/WavEngine.java app/src/main/java/com/dialogue/studio/ScriptParser.java tests/WavEngineTest.java
+          java -cp /tmp/story-audio-tests com.dialogue.studio.WavEngineTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
@@ -31,11 +31,11 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --verbose "$APK"
           mkdir -p release
-          cp "$APK" release/Storytelling-Studio-0.1.2.apk
-          sha256sum release/Storytelling-Studio-0.1.2.apk
+          cp "$APK" release/Dialogue-Studio-1.0.0.apk
+          sha256sum release/Dialogue-Studio-1.0.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Storytelling-Studio-APK
-          path: release/Storytelling-Studio-0.1.2.apk
+          name: Dialogue-Studio-APK
+          path: release/Dialogue-Studio-1.0.0.apk
           if-no-files-found: error
           retention-days: 30

@@ -1,4 +1,4 @@
-package com.storytelling.studio;
+package com.dialogue.studio;
 
 import java.io.*;
 import java.util.*;
@@ -63,11 +63,14 @@ final class WavEngine {
         }
         return new Part(file,start,end,gain);
     }
-    static long total(List<Part> parts){long n=0;for(Part p:parts)n+=p.length();return n+GAP*Math.max(0,parts.size()-1);}
-    static void assemble(List<Part> parts,OutputStream output)throws IOException{
+    static long total(List<Part> parts){return total(parts,GAP);}
+    static long total(List<Part> parts,int gap){long n=0;for(Part p:parts)n+=p.length();return n+(long)gap*Math.max(0,parts.size()-1);}
+    static void assemble(List<Part> parts,OutputStream output)throws IOException{assemble(parts,output,GAP);}
+    static void assemble(List<Part> parts,OutputStream output,int gap)throws IOException{
+        if(gap<0||gap>RATE*10)throw new IOException("Invalid dialogue gap");
         if(parts.isEmpty())throw new IOException("No takes selected");
-        BufferedOutputStream o=new BufferedOutputStream(output,65536);header(o,total(parts));
-        byte[] silence=new byte[GAP*2];int fade=RATE*8/1000;
+        BufferedOutputStream o=new BufferedOutputStream(output,65536);header(o,total(parts,gap));
+        byte[] silence=new byte[gap*2];int fade=RATE*8/1000;
         for(int idx=0;idx<parts.size();idx++){
             Part p=parts.get(idx);
             try(InputStream f=at(p.file,44+p.start*2)){

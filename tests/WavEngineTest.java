@@ -1,4 +1,4 @@
-package com.storytelling.studio;
+package com.dialogue.studio;
 import java.io.*;
 import java.util.*;
 public class WavEngineTest {
@@ -22,6 +22,12 @@ public class WavEngineTest {
         ranges=WavEngine.consecutiveRanges(new boolean[]{true,true,true});
         if(ranges.size()!=1||!Arrays.equals(ranges.get(0),new int[]{0,2}))throw new AssertionError("Complete story");
         if(!WavEngine.consecutiveRanges(new boolean[0]).isEmpty())throw new AssertionError("Empty story");
+        ByteArrayOutputStream withGap=new ByteArrayOutputStream();WavEngine.assemble(parts,withGap,r/2);
+        if(withGap.size()!=44+2*WavEngine.total(parts,r/2))throw new AssertionError("Configurable gap failed");
+        ScriptParser.Result parsed=ScriptParser.parse("TITLE: Test\nSCENE 1 - School\nACTION: Tobi runs.\n\nTOBI (nervous): Hello.\nDABIRA: Hi.\n\nSCENE 2 - Home\nANITA\n(softly)\nPlease sit.\n\nTOBI: Thank you.");
+        if(parsed.lines.size()!=4||!parsed.title.equals("Test")||!parsed.lines.get(0).speaker.equals("TOBI")||!parsed.lines.get(0).direction.equals("nervous")||parsed.lines.get(2).scene!=1||!parsed.lines.get(2).text.equals("Please sit.")||!parsed.lines.get(2).direction.equals("softly")||!parsed.lines.get(0).context.contains("Tobi runs"))throw new AssertionError("Screenplay parse failed");
+        parsed=ScriptParser.parse("**SCENE 1 - Street**\n**MAN:** [angry] Stop!\n\n**WOMAN:** Wait.");
+        if(parsed.lines.size()!=2||!parsed.lines.get(0).direction.equals("angry")||!parsed.lines.get(0).text.equals("Stop!"))throw new AssertionError("Markdown parser failed");
         file.delete();System.out.println("WAV trimming, gain, assembly, timestamps and consecutive-ready range tests passed");
     }
 }
