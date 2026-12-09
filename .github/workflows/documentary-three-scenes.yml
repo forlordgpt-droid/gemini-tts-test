@@ -26,6 +26,8 @@ jobs:
         run: |
           npm install --no-audit --no-fund --ignore-scripts three@0.179.1 gsap@3.13.0 puppeteer-core@24.16.0
           google-chrome --version
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg; fi
+          command -v ffmpeg
           ffmpeg -version | head -1
       - name: Create offline scene and render
         env:
