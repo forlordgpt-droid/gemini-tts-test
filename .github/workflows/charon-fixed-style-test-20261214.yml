@@ -1,0 +1,85 @@
+name: Charon fixed storytelling and educational style test
+on:
+  push:
+    branches: [charon-consistency-samples-20261214]
+    paths: ['.github/workflows/charon-fixed-style-test-20261214.yml']
+permissions:
+  contents: read
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Generate four independent paragraphs with fixed content-specific prompts
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures, json, os, pathlib, time, urllib.error, urllib.parse, urllib.request, wave
+          key=os.environ.get("KIE_API_KEY","").strip()
+          if not key: raise SystemExit("Missing configured Kie.ai secret")
+          cfg=json.loads("{\"styles\":{\"storytelling\":\"Warm, mature Charon narrator with a deep, resonant voice and natural American English. Intimate cinematic storytelling at 145\u2013155 words per minute. Maintain consistent vocal weight, pitch register, timbre and projection throughout. Express emotions through subtle emphasis, natural phrasing and controlled intonation. Preserve the same recognizable voice across paragraphs. Avoid exaggerated acting, sudden pitch changes, robotic delivery and unnecessary pauses.\",\"education\":\"Warm, confident and articulate Charon narrator with clear American English. Friendly, engaging educational delivery at 145\u2013160 words per minute. Explain concepts naturally, like an experienced teacher helping a student understand something for the first time. Emphasize important words, calculations and conclusions. Maintain consistent vocal depth, pitch register, timbre and loudness across paragraphs. Avoid monotony, rushed explanations and unnecessary pauses.\"},\"scripts\":{\"storytelling_p1\":\"By the time Daniel reached the train station, the last train was already pulling away. He had promised his little sister that he would be home before her birthday ended. In his pocket was a small, carefully wrapped gift. He looked at the empty platform, then at his phone. No buses. No taxis. For a moment, he wondered how he would explain breaking another promise.\",\"storytelling_p2\":\"Then a station attendant noticed him standing alone and asked where he was going. When Daniel explained, the man smiled and pointed toward a car outside. He was heading in the same direction. Twenty minutes later, Daniel quietly opened the front door. His sister looked up from her unfinished birthday cake, and her face lit up. The gift could wait. She ran straight into his arms.\",\"education_p1\":\"Imagine you have twenty-four oranges and four empty baskets. You want each basket to contain exactly the same number of oranges. That is what division helps us do. Instead of counting out the oranges one by one, ask yourself a simple question: what number, multiplied by four, gives twenty-four? Since four times six equals twenty-four, the answer is six. Each basket gets six oranges.\",\"education_p2\":\"Now suppose you have twenty-six oranges instead. Four groups of six still use twenty-four oranges, but this time, two are left over. We call those extra oranges the remainder. So twenty-six divided by four is six, with a remainder of two. You can always check your answer by multiplying the divisor by the quotient, and then adding the remainder. Four times six, plus two, gives us twenty-six.\"}}")
+          out=pathlib.Path("voice_test")
+          out.mkdir()
+          model="google/gemini-3-8-flash-tts"
+          def call(path, body=None):
+              req=urllib.request.Request("https://api.kie.ai/api/v1/jobs/"+path,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","Accept":"application/json"})
+              with urllib.request.urlopen(req,timeout=35) as r: obj=json.load(r)
+              if obj.get("code")!=200: raise RuntimeError("Provider code "+str(obj.get("code")))
+              return obj["data"]
+          def produce(item):
+              name,script=item
+              receipt={"name":name,"model":model,"voice":"Charon","temperature":1,"word_count":len(script.split()),"state":"not_submitted"}
+              try:
+                  payload={"model":model,"input":{"temperature":1,"speakers":[{"speaker_id":"Speaker 1","voice_name":"Charon"}],"dialogue_turns":[{"speaker_id":"Speaker 1","style":cfg["styles"][name.rsplit("_",1)[0]],"text":script}]}}
+                  receipt["state"]="submission_attempted"
+                  tid=call("createTask",payload)["taskId"]
+                  receipt.update(taskId=tid,state="submitted")
+                  print(name,"submitted",tid,flush=True)
+                  until=time.monotonic()+220
+                  while time.monotonic()<until:
+                      result=call("recordInfo?"+urllib.parse.urlencode({"taskId":tid}))
+                      receipt["state"]=result.get("state","unknown")
+                      if receipt["state"]=="success":
+                          parsed=result.get("resultJson") or result.get("response")
+                          if isinstance(parsed,str): parsed=json.loads(parsed)
+                          url=parsed["resultUrls"][0]
+                          if urllib.parse.urlsplit(url).scheme!="https": raise ValueError("Non-HTTPS result")
+                          # Download audio without transmitting the Kie API secret to the result host.
+                          with urllib.request.urlopen(url,timeout=45) as r: audio=r.read(32*1024*1024+1)
+                          if len(audio)>32*1024*1024 or audio[:4]!=b"RIFF" or audio[8:12]!=b"WAVE": raise ValueError("Invalid WAV")
+                          p=out/(name+".wav")
+                          p.write_bytes(audio)
+                          with wave.open(str(p),"rb") as w:
+                              sec=w.getnframes()/w.getframerate()
+                              if not 5<=sec<=120: raise ValueError("Unexpected duration")
+                              receipt.update(duration_seconds=round(sec,3),sample_rate=w.getframerate(),channels=w.getnchannels(),sample_width=w.getsampwidth(),wpm=round(receipt["word_count"]*60/sec,1),state="verified_wav")
+                          break
+                      if receipt["state"]=="fail":
+                          receipt["fail_code"]=str(result.get("failCode",""))[:80]
+                          break
+                      time.sleep(4)
+                  else: receipt["state"]="poll_timeout_no_resubmission"
+              except Exception as exc:
+                  receipt.update(state="error_no_resubmission",error_type=type(exc).__name__)
+                  if isinstance(exc,urllib.error.HTTPError): receipt["http_status"]=exc.code
+              (out/(name+".json")).write_text(json.dumps(receipt,indent=2))
+              print(name,receipt["state"],flush=True)
+              return receipt
+          (out/"test_config.json").write_text(json.dumps({"model":model,"voice":"Charon","temperature":1,**cfg},indent=2))
+          with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+              receipts=list(pool.map(produce,cfg["scripts"].items()))
+          (out/"receipts.json").write_text(json.dumps(receipts,indent=2))
+          print("Verified WAVs:",sum(r["state"]=="verified_wav" for r in receipts),"/4")
+          PY
+      - name: Save audio and nonsecret receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: charon-fixed-style-test
+          path: voice_test/
+          if-no-files-found: error
+          retention-days: 7
