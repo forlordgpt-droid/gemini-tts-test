@@ -1,0 +1,39 @@
+name: Snapgen single GPT Image 2.5 Lower test
+on:
+  push:
+    paths:
+      - '.github/workflows/snapgen-image.yml'
+  workflow_dispatch:
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate one image using Snapgen
+        env:
+          SNAPGEN_API_KEY: ${{ secrets.SNAPGEN_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SNAPGEN_API_KEY:-}" ]; then
+            echo "::error::SNAPGEN_API_KEY secret is missing in this repository"
+            exit 1
+          fi
+          cat > payload.json <<'JSON'
+          {"type":"image","model":"gpt-image-2.5-lower","prompt":"A beautiful futuristic city at night with glowing skyscrapers, flying vehicles, cinematic lighting, ultra-realistic detail, widescreen composition","aspect_ratio":"16:9","resolution":"1K"}
+          JSON
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            -X POST 'https://api.snapgen.ai/uapi/v1/generate' \
+            -H "x-api-key: $SNAPGEN_API_KEY" \
+            -H 'Content-Type: application/json' \
+            --data-binary @payload.json -o response.json
+          python - <<'PY'
+          import json
+          data=json.load(open("response.json"))
+          print(json.dumps(data,indent=2)[:6000])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: snapgen-response
+          path: response.json
+          if-no-files-found: ignore
