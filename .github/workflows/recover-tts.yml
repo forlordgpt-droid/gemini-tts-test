@@ -1,0 +1,27 @@
+name: Recover TTS artifact as repository file
+on:
+  push:
+    paths:
+      - '.github/workflows/recover-tts.yml'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve prior successful artifact and commit base64
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/artifacts/17865535455/zip > /tmp/audio.zip
+          mkdir -p tts-output
+          unzip -p /tmp/audio.zip he_is_a_man.wav | base64 -w0 > tts-output/he_is_a_man.wav.base64.txt
+          test $(wc -c < tts-output/he_is_a_man.wav.base64.txt) -gt 1000
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add tts-output/he_is_a_man.wav.base64.txt
+          git commit -m 'Store generated TTS artifact for delivery'
+          git push
