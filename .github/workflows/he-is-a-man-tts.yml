@@ -1,0 +1,28 @@
+name: Generate He Is a Man TTS
+on:
+  push:
+    paths:
+      - '.github/workflows/he-is-a-man-tts.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate Charon voice with Kie.ai
+        env:
+          KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
+        run: |
+          test -n "$KIE_API_KEY" || (echo "KIE_API_KEY secret missing" && exit 1)
+          python gemini38_tts_kie.py --text "He is a man." --voice Charon --output he_is_a_man.wav
+      - uses: actions/upload-artifact@v4
+        with:
+          name: he-is-a-man-audio
+          path: he_is_a_man.wav
+          retention-days: 7
